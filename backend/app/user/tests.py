@@ -267,9 +267,17 @@ class AuthTests(APITestCase):
     def test_expired_reset_token(self):
         self.verified_user()
         data = self.reset_data()
-        future = default_token_generator._now() + timedelta(seconds=3601)
+        link = self.client.get(self.base + "reset-password/", {"uid": data["uid"], "token": data["token"]})
+        self.assertEqual(link.status_code, 200)
+        self.assertEqual(link.data, {"first_name": "Sara", "last_name": "Bennani"})
+        still_valid = default_token_generator._now() + timedelta(seconds=599)
+        with patch.object(default_token_generator, "_now", return_value=still_valid):
+            self.assertEqual(self.client.get(self.base + "reset-password/", {"uid": data["uid"], "token": data["token"]}).status_code, 200)
+        future = default_token_generator._now() + timedelta(seconds=601)
         with patch.object(default_token_generator, "_now", return_value=future):
+            self.assertEqual(self.client.get(self.base + "reset-password/", {"uid": data["uid"], "token": data["token"]}).status_code, 400)
             self.assertEqual(self.post("reset-password", data).status_code, 400)
+        self.assertEqual(self.client.get(self.base + "reset-password/", {"uid": data["uid"], "token": "invalid"}).status_code, 400)
 
     def test_reset_rejects_inactive_account(self):
         self.verified_user()
@@ -301,7 +309,7 @@ class AuthTests(APITestCase):
     def test_missing_fields_and_post_only(self):
         for operation in ("register", "login", "forgot-password", "reset-password"):
             self.assertEqual(self.post(operation, {}).status_code, 400)
-            self.assertEqual(self.client.get(self.base + operation + "/").status_code, 405)
+            self.assertEqual(self.client.get(self.base + operation + "/").status_code, 400 if operation == "reset-password" else 405)
 
     def test_auth_throttling(self):
         with patch("rest_framework.throttling.ScopedRateThrottle.THROTTLE_RATES", {"auth": "2/minute"}):

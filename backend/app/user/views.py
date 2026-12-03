@@ -191,7 +191,7 @@ class ForgotPasswordView(AuthView):
             link = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/reset-password?{query}"
             send_mail(
                 "Reset your RDVTRAMWAYBUSWAY password",
-                f"Reset your password using this link: {link}",
+                f"Reset your password using this link: {link}\nThis link expires in 10 minutes.",
                 settings.DEFAULT_FROM_EMAIL,
                 [user.email],
             )
@@ -199,20 +199,32 @@ class ForgotPasswordView(AuthView):
 
 
 class ResetPasswordView(AuthView):
+    @staticmethod
+    def get_user(uid, token, lock=False):
+        if not uid or not token:
+            return None
+        try:
+            user_id = urlsafe_base64_decode(uid).decode()
+            users = CustomUser.objects.select_for_update() if lock else CustomUser.objects
+            user = users.get(pk=user_id, is_active=True, email_verified=True)
+        except (ValueError, TypeError, OverflowError, UnicodeDecodeError, CustomUser.DoesNotExist):
+            return None
+        return user if default_token_generator.check_token(user, token) else None
+
+    def get(self, request):
+        user = self.get_user(request.query_params.get("uid"), request.query_params.get("token"))
+        if user is None:
+            return Response({"detail": "Invalid or expired password-reset link."}, status=400)
+        return Response({"first_name": user.first_name, "last_name": user.last_name})
+
     def post(self, request):
         # Validate shape before decoding the user ID; validate the password against that user below.
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         with transaction.atomic():
-            try:
-                user_id = urlsafe_base64_decode(data["uid"]).decode()
-                user = CustomUser.objects.select_for_update().get(
-                    pk=user_id, is_active=True, email_verified=True
-                )
-            except (ValueError, TypeError, OverflowError, UnicodeDecodeError, CustomUser.DoesNotExist):
-                user = None
-            if user is None or not default_token_generator.check_token(user, data["token"]):
+            user = self.get_user(data["uid"], data["token"], lock=True)
+            if user is None:
                 return Response({"detail": "Invalid or expired password-reset link."}, status=400)
             serializer = ResetPasswordSerializer(data=request.data, context={"user": user})
             serializer.is_valid(raise_exception=True)

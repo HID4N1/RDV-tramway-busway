@@ -3,5 +3,6 @@ from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # api's 
     path("api/v1/auth/", include("app.user.urls")),
 ]

@@ -152,7 +152,11 @@ receive email. The link is built as
 `FRONTEND_BASE_URL/reset-password?uid=...&token=...`.
 Malformed input still returns HTTP 400.
 
-### Reset password: POST /api/v1/auth/reset-password/
+### Reset password: GET and POST /api/v1/auth/reset-password/
+
+GET with the emailed `uid` and `token` query parameters validates the link and
+returns the account holder's first and last name for the reset page. Invalid or
+expired links return HTTP 400.
 
 ```json
 {
@@ -163,7 +167,7 @@ Malformed input still returns HTTP 400.
 ```
 
 Copy `uid` and `token` from the emailed link. Django's built-in token generator
-sets a one-hour expiry. A successful password update invalidates previously
+sets a 10-minute expiry. A successful password update invalidates previously
 issued reset tokens. Tokens for inactive or unverified accounts are rejected.
 Django's configured password validators apply to registration and reset,
 including checks against the user's attributes.

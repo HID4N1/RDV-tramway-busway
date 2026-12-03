@@ -35,7 +35,7 @@ class AccountAdmin(UserAdmin):
         "is_active", "is_staff", "is_superuser",
     )
     search_fields = ("email", "first_name", "last_name", "phone", "subscription_card_serial_number")
-    list_filter = ("role", "category", "email_verified", "is_active", "is_staff", "is_superuser")
+    list_filter = ("role", "category", "email_verified", "is_active")
     filter_horizontal = ("groups", "user_permissions")
     readonly_fields = ("last_login", "date_joined")
     account_sections = (
