@@ -1,0 +1,163 @@
+/* ============================================
+   HEADER - MOBILE FIRST APPROACH
+   ============================================ */
+
+/* Base: Mobile (0-479px) */
+.app-header {
+    max-width: 100%;
+    background-color: var(--color-primary-light);
+    padding: 0.75rem 1rem;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+    transition: background-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.header-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin: 0 auto;
+    gap: 1rem;
+}
+
+.header-left {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1.5rem;
+    flex: 1;
+}
+
+.header-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    flex: 1;
+}
+
+.logo-main {
+    display: flex;
+    cursor: pointer;
+    transition: transform 0.3s ease;
+}
+
+.logo-main:hover {
+    transform: scale(1.05);
+}
+
+.logo-main img {
+    height: 40px;
+    width: auto;
+    user-select: none;
+}
+
+.header-login-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 1rem;
+    background: rgba(255, 255, 255, 0.2);
+    color: #000;
+    text-decoration: none;
+    border-radius: 8px;
+    font-family: 'Inter', var(--font-main, sans-serif);
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: all 0.2s ease;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.header-login-btn:hover {
+    background: rgba(255, 255, 255, 0.3);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* Small Mobile (360px+) */
+@media (min-width: 360px) {
+    .app-header {
+        padding: 0.875rem 1.25rem;
+    }
+    
+    .logo-main img {
+        height: 42px;
+    }
+    
+    .header-login-btn {
+        padding: 0.55rem 1.125rem;
+        font-size: 0.9rem;
+    }
+}
+
+/* Large Mobile (480px+) */
+@media (min-width: 480px) {
+    .app-header {
+        padding: 1rem 1.5rem;
+    }
+    
+    .header-container {
+        gap: 1.5rem;
+    }
+    
+    .header-left {
+        gap: 2rem;
+    }
+    
+    .logo-main img {
+        height: 45px;
+    }
+    
+    .header-login-btn {
+        padding: 0.6rem 1.25rem;
+        font-size: 0.9375rem;
+    }
+}
+
+/* Tablet (768px+) */
+@media (min-width: 768px) {
+    .app-header {
+        padding: 1rem 2rem;
+    }
+    
+    .header-container {
+        gap: 2rem;
+    }
+    
+    .header-left {
+        gap: 2.5rem;
+    }
+    
+    .logo-main img {
+        height: 48px;
+    }
+    
+    .header-login-btn {
+        padding: 0.65rem 1.5rem;
+        font-size: 1rem;
+    }
+}
+
+/* Desktop (1024px+) */
+@media (min-width: 1024px) {
+    .app-header {
+        padding: 1rem 2rem;
+    }
+    
+    .header-left {
+        gap: 3rem;
+    }
+    
+    .logo-main img {
+        height: 50px;
+    }
+    
+    .header-login-btn {
+        padding: 0.7rem 1.75rem;
+        font-size: 1rem;
+    }
+}
