@@ -49,6 +49,7 @@ export default function LoginPage() {
                 Vous n’avez pas encore de compte ?{" "}
                 <Link href="/register">Créer un compte</Link>
               </p>
+              <Link href="/">Retour à l’accueil</Link>
             </div>
           </div>
         </section>
