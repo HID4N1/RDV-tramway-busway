@@ -20,11 +20,19 @@ You can start editing the page by modifying `src/app/page.tsx`. The page auto-up
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Public pages handoff
+## Frontend handoff
 
-From `frontend/`, run `npm ci` to install locked dependencies, then `npm run dev`
-and open http://localhost:3000. Checks: `npm run lint` and `npm run build`;
-`npm start` serves the production build.
+From the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000. Run `npm run lint` and `npm run build` for checks;
+`npm start` serves the production build. No backend, API key, or environment
+variable is needed for the five public pages.
 
 | Public URL | Source file (relative to `frontend/`) |
 | --- | --- |
@@ -35,24 +43,24 @@ and open http://localhost:3000. Checks: `npm run lint` and `npm run build`;
 | `/reset-password` | `src/app/(auth)/reset-password/page.tsx` |
 
 Put landing images in `public/images/` (create as needed; reference as
-`/images/...`), landing styles in `src/app/page.module.css`, shared auth styles
-in `src/app/(auth)/auth.module.css`, and reusable components in `src/components/`
-(create as needed). The auth wrapper is `src/app/(auth)/layout.tsx`; `(auth)`
-does not appear in URLs.
+`/images/...`), shared components in `src/components/` (create as needed),
+landing styles in `src/app/page.module.css`, shared auth styles in
+`src/app/(auth)/auth.module.css`, and global styles in `src/app/globals.css`.
+The four auth pages share `src/app/(auth)/layout.tsx` and its home link;
+`(auth)` does not appear in URLs.
 
-Intended links for the feature work: landing → `/login` or `/register`, login →
-`/forgot-password`, and register → `/login`. Use one `/login` for client, admin,
-and supervisor roles. Public registration must create client accounts only.
-These links and account behavior are not implemented yet.
+Navigation is wired: landing → login/register, login → register/forgot-password,
+and register/forgot-password/reset-password → login. Open `/reset-password`
+directly to work on its UI. Login is shared by clients, admins, and supervisors;
+registration is for clients only. Auth pages are French placeholders with no
+submission handlers; the landing retains the starter design for UI work.
 
-Currently `/` is the Next.js starter screen with external resource links. All
-four auth screens are heading-only placeholders; their shared “Retour à
-l’accueil” link points to `/`. Client, admin, and supervisor screens are also
-placeholders: role navigation links work, the client reservation list links to
-the “Nouvelle réservation” page, and reservation detail pages display the URL
-ID. `/admin` redirects to `/admin/dashboard`. There are no auth forms, reservation
-submissions, account creation, role enforcement, or backend integration yet.
-Landing design, auth forms, and backend integration remain assigned feature work.
+The UI teammate owns visual design, form layout, field validation, and
+loading/error presentation. A placeholder submission must never claim that a
+user signed in, an account was created, or an email was sent. Once the backend
+contract is ready, put API calls in `src/services/` (create as needed). Leave
+endpoint URLs, session handling, and redirects after successful authentication
+for that integration.
 
 ## Learn More
 
