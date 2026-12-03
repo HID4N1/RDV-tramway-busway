@@ -1,8 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import Footer from "./footer";
-import Header from "./header";
+import Footer from "@/components/landing/footer";
+import Header from "@/components/landing/header";
 import styles from "./page.module.css";
 
 const trustBadges = [
