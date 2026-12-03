@@ -1,0 +1,204 @@
+# RDVTRAMWAYBUSWAY accounts API
+
+Django 5.2, Django REST Framework, Simple JWT, uv, and SQLite.
+Run all commands from this directory. Python 3.13 or later is required.
+
+## Local setup
+
+The project and initial migration are already created. Install the locked dependencies and start the API:
+
+```sh
+uv sync --locked
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+SQLite uses `backend/db.sqlite3`. Local emails, including verification codes and reset links, appear in the server console. They never appear in API responses.
+
+Configuration environment variables:
+
+| Variable | Local default |
+| --- | --- |
+| `FRONTEND_BASE_URL` | `http://localhost:3000` |
+| `DJANGO_SECRET_KEY` | Development key in settings |
+| `DJANGO_DEBUG` | `true` |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` |
+
+Set a private secret key, disable debug, and configure hosts before deployment.
+
+## Endpoints
+
+All four endpoints accept POST requests with `Content-Type: application/json`.
+There are no admin, refresh, or additional API routes.
+
+### Register: POST /api/v1/auth/register/
+
+```json
+{
+  "first_name": "Sara",
+  "last_name": "Bennani",
+  "email": "sara@example.com",
+  "phone": "0612345678",
+  "category": "student",
+  "educational_establishment": "Hassan II University",
+  "subscription_card_serial_number": "00001234",
+  "password": "Initial-Strong-Pass-932!"
+}
+```
+
+Employee registration on the same endpoint:
+
+```json
+{
+  "first_name": "Omar",
+  "last_name": "Amrani",
+  "email": "omar@example.com",
+  "phone": "+212712345678",
+  "category": "employee",
+  "workplace": "Example Company",
+  "password": "Initial-Strong-Pass-932!"
+}
+```
+
+Returns HTTP 201 and a message. Categories are `student` and `employee`.
+Both organization fields are optional. A student may supply `educational_establishment`,
+and an employee may supply `workplace`. A nonblank organization for the other
+category returns a field-specific HTTP 400 error.
+
+`subscription_card_serial_number` is optional text entered by the client from their
+physical card. Surrounding whitespace is trimmed, leading zeros are preserved,
+and omitted, null, or blank values are stored as NULL. Supplied serials are unique.
+First name, last name, email, phone, password, and category are required at registration.
+Passwords are validated by Django, hashed, and never returned.
+
+First name, last name, and email are fixed after registration from the client's side.
+Future profile editing is limited to phone, category, the applicable organization,
+and the card serial; only the account owner or an admin may change that serial.
+No profile-edit endpoint is included.
+Public registration never grants staff or superuser privileges. A pending account
+has `email_verified=false`; login requires both a verified email and `is_active=true`.
+
+Emails are trimmed and lowercased. Moroccan mobile numbers are stored in
+`+2126XXXXXXXX` or `+2127XXXXXXXX` form. Local numbers, the `+212` prefix, and
+the `00212` prefix are accepted; spaces, parentheses, dots, and hyphens are removed.
+Email and phone each have a database unique constraint. Pending accounts also
+reserve their identifiers.
+
+Confirm the email on the same endpoint with the six-digit code from the email:
+
+```json
+{
+  "email": "sara@example.com",
+  "verification_code": "123456"
+}
+```
+
+Returns HTTP 200 on success. Codes are hashed in the database, expire after
+10 minutes, allow at most five attempts, and are cleared after successful use.
+Invalid, expired, exhausted, and reused codes return HTTP 400. This scope has no
+resend operation; expired or exhausted pending accounts require administrator intervention.
+
+### Login: POST /api/v1/auth/login/
+
+```json
+{
+  "identifier": "sara@example.com",
+  "password": "Initial-Strong-Pass-932!"
+}
+```
+
+The identifier may also be `0612345678` or `+212612345678`.
+Returns HTTP 200 with `access` and a `user` object containing
+`id`, `first_name`, `last_name`, `email`, `phone`, `category`,
+`educational_establishment`, `workplace`, and `subscription_card_serial_number`.
+The public category is always `student` or `employee` (or null for an admin without
+one); database integers are never exposed.
+The access token lasts 15 minutes. No refresh token is issued.
+Invalid credentials, pending accounts, and inactive accounts return HTTP 401.
+JWT authentication is configured to check password changes when tokens are used.
+
+### Forgot password: POST /api/v1/auth/forgot-password/
+
+```json
+{
+  "email": "sara@example.com"
+}
+```
+
+Returns the same HTTP 200 message whether the account is unknown, pending,
+inactive, or eligible. Only active, verified accounts with usable passwords
+receive email. The link is built as
+`FRONTEND_BASE_URL/reset-password?uid=...&token=...`.
+Malformed input still returns HTTP 400.
+
+### Reset password: POST /api/v1/auth/reset-password/
+
+```json
+{
+  "uid": "MQ",
+  "token": "replace-with-token-from-email-link",
+  "new_password": "Replacement-Strong-Pass-824!"
+}
+```
+
+Copy `uid` and `token` from the emailed link. Django's built-in token generator
+sets a one-hour expiry. A successful password update invalidates previously
+issued reset tokens. Tokens for inactive or unverified accounts are rejected.
+Django's configured password validators apply to registration and reset,
+including checks against the user's attributes.
+
+Returns HTTP 200 on success and HTTP 400 for invalid input, invalid or expired
+tokens, reused tokens, or rejected passwords. The old password stops working.
+
+## Throttling
+
+All auth routes share a DRF throttle of 20 requests per minute per client IP.
+Excess requests receive HTTP 429. The default local-memory cache suits local
+development; multiple production workers need a shared cache for consistent
+throttling. Verification also has a persistent per-account attempt limit.
+
+## Structure and verification
+
+- `config/`: settings and root URLs.
+- `app/user/`: account model, manager, serializers, four views and routes, migrations, and tests.
+- `utility/`: shared identifier normalization.
+
+Run:
+
+```sh
+uv run python manage.py migrate
+uv run python manage.py makemigrations --check --dry-run
+uv run python manage.py check
+uv run python manage.py test app.user
+```
+
+Tests use an isolated database and in-memory email backend. They cover the complete
+registration, verification, email/phone login, and password-reset flow; normalized
+duplicates and database uniqueness; privilege rejection; verification expiry,
+attempt limits and reuse; reset expiry and reuse; old-password rejection; inactive
+accounts; generic reset responses; password validation; and request throttling.
+
+
+## Existing database migration
+
+The applied `0001_initial` is preserved. `0002_client_profile` first checks all
+existing categories and aborts with account IDs and unexpected values before
+changing any data if it finds an unsupported value (including a blank client category).
+Correct the reported records intentionally and rerun `migrate`.
+It then fills a temporary integer field before replacing the original category:
+
+| Previous category | New stored category | Public API |
+| --- | --- | --- |
+| `student` | `1` (Student) | `student` |
+| `employee` | `2` (Employee) | `employee` |
+| Empty staff/superuser category | `NULL` | `null` |
+
+A database check constraint permits only 1 and 2, or NULL for staff/superusers.
+Django model forms expose the category choices as a dropdown. Existing accounts,
+password hashes, and verification state are retained. Do not delete or recreate
+`db.sqlite3`. All four routes now use `/api/v1/auth/`; the previous unversioned
+routes return 404. Password-reset emails continue to open the frontend reset page.
+
+Focused tests also cover category mapping and database constraints, optional and
+incompatible organizations, nullable and unique serials with leading zeros,
+model-form choices, legacy migration preservation and failure, and removed routes.

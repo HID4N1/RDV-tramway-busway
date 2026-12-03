@@ -1,0 +1,112 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework import serializers
+
+from utility.identifiers import normalize_email, normalize_phone
+from .models import CustomUser
+
+
+class EmailSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_email(self, value):
+        return normalize_email(value)
+
+
+class CategoryField(serializers.ChoiceField):
+    public_to_database = {
+        "student": CustomUser.Category.STUDENT,
+        "employee": CustomUser.Category.EMPLOYEE,
+    }
+
+    def __init__(self, **kwargs):
+        super().__init__(choices=[("student", "Student"), ("employee", "Employee")], **kwargs)
+
+    def to_internal_value(self, data):
+        return self.public_to_database[super().to_internal_value(data)]
+
+    def to_representation(self, value):
+        if value is None:
+            return None
+        return {database: public for public, database in self.public_to_database.items()}[value]
+
+
+class ClientProfileSerializer(serializers.ModelSerializer):
+    category = CategoryField(allow_null=True)
+
+    class Meta:
+        model = CustomUser
+        fields = (
+            "id", "first_name", "last_name", "email", "phone", "category",
+            "educational_establishment", "workplace", "subscription_card_serial_number",
+        )
+        # This serializer only exposes the login response; no profile update route exists.
+        read_only_fields = fields
+
+
+class RegisterSerializer(EmailSerializer):
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    phone = serializers.CharField(max_length=64)
+    category = CategoryField()
+    educational_establishment = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    workplace = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    subscription_card_serial_number = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, allow_null=True, default=None,
+    )
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_phone(self, value):
+        try:
+            return normalize_phone(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+
+    def validate_subscription_card_serial_number(self, value):
+        value = (value or "").strip() or None
+        if value and CustomUser.objects.filter(subscription_card_serial_number=value).exists():
+            raise serializers.ValidationError("An account with this card serial number already exists.")
+        return value
+
+    def validate(self, attrs):
+        errors = {}
+        incompatible = (
+            "workplace" if attrs["category"] == CustomUser.Category.STUDENT
+            else "educational_establishment"
+        )
+        if attrs.get(incompatible):
+            errors[incompatible] = ["This field does not apply to the selected category."]
+        for field in ("email", "phone"):
+            if CustomUser.objects.filter(**{field: attrs[field]}).exists():
+                errors[field] = ["An account with this identifier already exists."]
+        try:
+            validate_password(attrs["password"], CustomUser(**{
+                key: value for key, value in attrs.items() if key != "password"
+            }))
+        except DjangoValidationError as exc:
+            errors["password"] = exc.messages
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+
+class VerifySerializer(EmailSerializer):
+    verification_code = serializers.CharField(max_length=128, trim_whitespace=False)
+
+
+class LoginSerializer(serializers.Serializer):
+    identifier = serializers.CharField(max_length=254)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField(max_length=128)
+    token = serializers.CharField(max_length=256)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_new_password(self, value):
+        try:
+            validate_password(value, self.context.get("user"))
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        return value
