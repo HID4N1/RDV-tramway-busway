@@ -7,7 +7,8 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -34,29 +35,8 @@ class AuthView(APIView):
 
 
 class RegisterView(AuthView):
-    def post(self, request):
-        if "verification_code" in request.data:
-            return self.verify(request)
-        serializer = RegisterSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        code = f"{secrets.randbelow(1000000):06d}"
-        try:
-            with transaction.atomic():
-                user = CustomUser.objects.create_user(
-                    **serializer.validated_data,
-                    is_staff=False,
-                    is_superuser=False,
-                    email_verified=False,
-                    verification_code_hash=make_password(code),
-                    verification_expires_at=timezone.now() + timedelta(
-                        seconds=settings.EMAIL_VERIFICATION_TIMEOUT
-                    ),
-                )
-        except IntegrityError:
-            return Response(
-                {"detail": "An account with this email, phone, or card serial number already exists."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+    @staticmethod
+    def send_code(user, code):
         send_mail(
             "Verify your RDVTRAMWAYBUSWAY account",
             f"Your verification code is {code}. It expires in "
@@ -64,10 +44,78 @@ class RegisterView(AuthView):
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
         )
+
+    def post(self, request):
+        if "verification_code" in request.data:
+            return self.verify(request)
+        if request.data.get("action") == "resend":
+            return self.resend(request)
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        code = f"{secrets.randbelow(1000000):06d}"
+        try:
+            with transaction.atomic():
+                now = timezone.now()
+                user = CustomUser.objects.create_user(
+                    **serializer.validated_data,
+                    role=CustomUser.Role.CLIENT,
+                    is_staff=False,
+                    is_superuser=False,
+                    email_verified=False,
+                    verification_code_hash=make_password(code),
+                    verification_expires_at=now + timedelta(
+                        seconds=settings.EMAIL_VERIFICATION_TIMEOUT
+                    ),
+                    verification_sent_at=now,
+                )
+                self.send_code(user, code)
+        except IntegrityError:
+            return Response(
+                {"detail": "An account with this email, phone, or card serial number already exists."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {"detail": "Account created. Check your email for a verification code."},
             status=status.HTTP_201_CREATED,
         )
+
+    def resend(self, request):
+        serializer = EmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        generic = {"detail": "If the account is eligible, a verification email has been sent."}
+        now = timezone.now()
+        try:
+            with transaction.atomic():
+                eligible = CustomUser.objects.filter(
+                    email=serializer.validated_data["email"], is_active=True, email_verified=False,
+                ).filter(
+                    Q(verification_sent_at__isnull=True)
+                    | Q(verification_sent_at__lte=now - timedelta(
+                        seconds=settings.EMAIL_VERIFICATION_RESEND_COOLDOWN
+                    ))
+                )
+                previous_hash = eligible.values_list("verification_code_hash", flat=True).first()
+                if previous_hash is None:
+                    return Response(generic)
+                code = f"{secrets.randbelow(1000000):06d}"
+                while previous_hash and check_password(code, previous_hash):
+                    code = f"{secrets.randbelow(1000000):06d}"
+                # The conditional UPDATE claims the cooldown under SQLite's write lock.
+                claimed = eligible.update(
+                    verification_code_hash=make_password(code),
+                    verification_expires_at=now + timedelta(seconds=settings.EMAIL_VERIFICATION_TIMEOUT),
+                    verification_attempts=0,
+                    verification_sent_at=now,
+                )
+                if claimed:
+                    user = CustomUser.objects.get(email=serializer.validated_data["email"])
+                    self.send_code(user, code)
+        except OperationalError:
+            # A competing SQLite writer may hold the lock; no code was sent by this request.
+            return Response(generic)
+        except Exception:
+            return Response({"detail": "Verification email could not be sent. Try again."}, status=503)
+        return Response(generic)
 
     def verify(self, request):
         serializer = VerifySerializer(data=request.data)

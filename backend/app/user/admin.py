@@ -18,20 +18,9 @@ class AccountChangeForm(UserChangeForm):
         fields = "__all__"
 
 
-# Only expose known profile fields. Verification codes and reset tokens stay private.
-model_fields = {field.name: field for field in CustomUser._meta.fields}
-profile_fields = tuple(
-    name
-    for name in (
-        "first_name", "last_name", "phone", "category", "educational_establishment",
-        "workplace", "subscription_card_serial_number",
-    )
-    if name in model_fields
-)
-verification_fields = tuple(
-    name
-    for name in ("is_email_verified", "email_verified", "email_verified_at")
-    if name in model_fields
+profile_fields = (
+    "first_name", "last_name", "phone", "role", "category",
+    "educational_establishment", "workplace", "subscription_card_serial_number",
 )
 permission_fields = ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")
 
@@ -42,20 +31,16 @@ class AccountAdmin(UserAdmin):
     add_form = AccountCreationForm
     ordering = ("email",)
     list_display = (
-        "email", "first_name", "last_name", "category", *verification_fields,
+        "email", "first_name", "last_name", "role", "category", "email_verified",
         "is_active", "is_staff", "is_superuser",
     )
-    search_fields = ("email", "first_name", "last_name", "phone")
-    if "subscription_card_serial_number" in profile_fields:
-        search_fields += ("subscription_card_serial_number",)
-    list_filter = ("category", *verification_fields, "is_active", "is_staff", "is_superuser")
+    search_fields = ("email", "first_name", "last_name", "phone", "subscription_card_serial_number")
+    list_filter = ("role", "category", "email_verified", "is_active", "is_staff", "is_superuser")
     filter_horizontal = ("groups", "user_permissions")
-    readonly_fields = ("last_login", "date_joined", *(
-        name for name in verification_fields if not model_fields[name].editable
-    ))
+    readonly_fields = ("last_login", "date_joined")
     account_sections = (
         ("Profile", {"fields": profile_fields}),
-        ("Access", {"fields": (*verification_fields, *permission_fields)}),
+        ("Access", {"fields": ("email_verified", *permission_fields)}),
     )
     fieldsets = (
         (None, {"fields": ("email", "password")}),

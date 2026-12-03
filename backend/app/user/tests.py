@@ -1,9 +1,14 @@
 import re
+import os
+import threading
 from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.tokens import default_token_generator
+from django.contrib import admin
+from django.core.management import call_command
+from django.test import RequestFactory
 from django.core import mail
 from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
@@ -11,7 +16,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.forms import Select, modelform_factory
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import CustomUser
@@ -116,10 +121,13 @@ class AuthTests(APITestCase):
                 )
 
     def test_public_registration_ignores_privileges(self):
-        self.payload.update(is_staff=True, is_superuser=True, email_verified=True)
+        self.payload.update(role="admin", is_staff=True, is_superuser=True, email_verified=True,
+                            groups=[1], user_permissions=[1])
         self.register()
         user = CustomUser.objects.get()
         self.assertFalse(user.is_staff or user.is_superuser or user.email_verified)
+        self.assertEqual(user.role, CustomUser.Role.CLIENT)
+        self.assertFalse(user.groups.exists() or user.user_permissions.exists())
 
     def test_unverified_inactive_and_invalid_login(self):
         code = self.register()
@@ -154,6 +162,66 @@ class AuthTests(APITestCase):
         code = self.register()
         CustomUser.objects.update(verification_expires_at=timezone.now() - timedelta(seconds=1))
         self.assertEqual(self.verify(code).status_code, 400)
+
+    def test_resend_cooldown_boundary_and_replacement(self):
+        start = timezone.now()
+        with patch("app.user.views.timezone.now", return_value=start):
+            old_code = self.register()
+        user = CustomUser.objects.get()
+        before = (user.verification_code_hash, user.verification_expires_at, user.verification_attempts)
+        with patch("app.user.views.timezone.now", return_value=start + timedelta(seconds=59)):
+            response = self.post("register", {"email": " SARA@EXAMPLE.COM ", "action": "resend"})
+        user.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual((user.verification_code_hash, user.verification_expires_at,
+                          user.verification_attempts), before)
+        with patch("app.user.views.timezone.now", return_value=start + timedelta(seconds=60)):
+            response = self.post("register", {"email": "sara@example.com", "action": "resend"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 2)
+        new_code = re.search(r"code is (\d{6})", mail.outbox[-1].body).group(1)
+        self.assertNotEqual(new_code, old_code)
+        self.assertEqual(self.verify(old_code).status_code, 400)
+        self.assertEqual(self.verify(new_code).status_code, 200)
+
+    def test_resend_recovers_exhaustion_and_expiry(self):
+        self.register()
+        CustomUser.objects.update(verification_attempts=5, verification_expires_at=timezone.now() - timedelta(seconds=1),
+                                  verification_sent_at=timezone.now() - timedelta(seconds=60))
+        response = self.post("register", {"email": "sara@example.com", "action": "resend"})
+        self.assertEqual(response.status_code, 200)
+        user = CustomUser.objects.get()
+        self.assertEqual(user.verification_attempts, 0)
+        code = re.search(r"code is (\d{6})", mail.outbox[-1].body).group(1)
+        self.assertEqual(self.verify(code).status_code, 200)
+
+    def test_resend_generic_eligibility_and_mail_failure(self):
+        unknown = self.post("register", {"email": "unknown@example.com", "action": "resend"})
+        self.assertEqual(unknown.status_code, 200)
+        self.register()
+        mail.outbox.clear()
+        user = CustomUser.objects.get()
+        user.verification_sent_at = timezone.now() - timedelta(seconds=60)
+        user.save(update_fields=["verification_sent_at"])
+        old_hash = user.verification_code_hash
+        with patch("app.user.views.send_mail", side_effect=RuntimeError("mail down")):
+            failed = self.post("register", {"email": user.email, "action": "resend"})
+        self.assertEqual(failed.status_code, 503)
+        user.refresh_from_db()
+        self.assertEqual(user.verification_code_hash, old_hash)
+        self.assertEqual(user.verification_sent_at < timezone.now() - timedelta(seconds=59), True)
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        inactive = self.post("register", {"email": user.email, "action": "resend"})
+        user.is_active = True
+        user.email_verified = True
+        user.save(update_fields=["is_active", "email_verified"])
+        verified = self.post("register", {"email": user.email, "action": "resend"})
+        for response in (inactive, verified):
+            self.assertEqual(response.status_code, unknown.status_code)
+            self.assertEqual(response.data, unknown.data)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_unknown_verification_email(self):
         response = self.post("register", {
@@ -248,10 +316,24 @@ class AuthTests(APITestCase):
         )
         self.assertEqual(user.email, "admin@example.com")
         self.assertTrue(user.is_staff and user.is_superuser and user.email_verified)
+        self.assertEqual(user.role, CustomUser.Role.ADMIN)
         with self.assertRaises(ValueError):
             CustomUser.objects.create_superuser(
                 email="other@example.com", phone="0612345678", is_staff=False
             )
+
+    def test_createsuperuser_command_assigns_application_admin(self):
+        with patch.dict(os.environ, {"DJANGO_SUPERUSER_PASSWORD": self.password}):
+            call_command(
+                "createsuperuser", interactive=False, verbosity=0,
+                email="COMMAND@EXAMPLE.COM", phone="0712345678",
+                first_name="Command", last_name="Admin",
+            )
+        user = CustomUser.objects.get(email="command@example.com")
+        self.assertEqual(user.role, CustomUser.Role.ADMIN)
+        self.assertIsNone(user.category)
+        self.assertTrue(user.is_active and user.email_verified and user.is_staff and user.is_superuser)
+        self.assertTrue(user.check_password(self.password))
 
 
     def test_category_and_optional_organizations(self):
@@ -325,6 +407,16 @@ class AuthTests(APITestCase):
             with self.subTest(category=category), self.assertRaises(IntegrityError), transaction.atomic():
                 CustomUser.objects.filter(pk=user.pk).update(category=category)
 
+    def test_database_role_and_profile_constraints(self):
+        user = self.verified_user()
+        for changes in ({"role": 0}, {"role": 4}, {"workplace": "Other"}):
+            with self.subTest(changes=changes), self.assertRaises(IntegrityError), transaction.atomic():
+                CustomUser.objects.filter(pk=user.pk).update(**changes)
+        user.category = CustomUser.Category.EMPLOYEE
+        user.save(update_fields=["category"])
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CustomUser.objects.filter(pk=user.pk).update(educational_establishment="School")
+
     def test_admin_without_category_and_form_dropdown(self):
         user = CustomUser.objects.create_superuser(
             email="admin@example.com", password=self.password, phone="0712345678",
@@ -335,6 +427,71 @@ class AuthTests(APITestCase):
         form = modelform_factory(CustomUser, fields=["category"])()
         self.assertIsInstance(form.fields["category"].widget, Select)
         self.assertEqual(list(form.fields["category"].choices)[1:], [(1, "Student"), (2, "Employee")])
+
+    def test_roles_share_login_and_keep_account_checks(self):
+        for index, role in enumerate(CustomUser.Role):
+            user = CustomUser.objects.create_user(
+                email=f"role{index}@example.com", phone=f"061234560{index}",
+                first_name="Role", last_name="Test", password=self.password, role=role,
+                category=CustomUser.Category.STUDENT if role == CustomUser.Role.CLIENT else None,
+                email_verified=True,
+            )
+            response = self.login(identifier=user.email)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["user"]["role"], role.api_value)
+            user.email_verified = False
+            user.save(update_fields=["email_verified"])
+            self.assertEqual(self.login(identifier=user.email).status_code, 401)
+            user.email_verified = True
+            user.is_active = False
+            user.save(update_fields=["email_verified", "is_active"])
+            self.assertEqual(self.login(identifier=user.email).status_code, 401)
+
+    def test_admin_role_and_profile_forms(self):
+        from .admin import AccountAdmin
+
+        account_admin = AccountAdmin(CustomUser, admin.site)
+        owner = CustomUser.objects.create_superuser(
+            email="owner@example.com", phone="0712345678", password=self.password,
+            first_name="Owner", last_name="Account",
+        )
+        staff = CustomUser.objects.create_user(
+            email="staff@example.com", phone="0712345679", password=self.password,
+            first_name="Staff", last_name="Account", category=CustomUser.Category.STUDENT,
+            is_staff=True,
+        )
+        request = RequestFactory().get("/admin/user/customuser/add/")
+        request.user = staff
+        self.assertFalse(account_admin.has_add_permission(request))
+        self.assertFalse(account_admin.has_change_permission(request))
+        request.user = owner
+        self.assertTrue(account_admin.has_add_permission(request))
+        for role in CustomUser.Role:
+            form_class = account_admin.get_form(request, change=False)
+            form = form_class(data={
+                "email": f"application{role.value}@example.com", "phone": f"061234561{role.value}",
+                "first_name": "Application", "last_name": "Account", "role": role,
+                "category": 1 if role == CustomUser.Role.CLIENT else "",
+                "is_active": "on", "email_verified": "on",
+                "password1": self.password, "password2": self.password,
+            })
+            self.assertTrue(form.is_valid(), form.errors)
+            user = form.save()
+            self.assertEqual(user.role, role)
+            self.assertFalse(user.is_staff or user.is_superuser)
+            self.assertEqual(user.category, 1 if role == CustomUser.Role.CLIENT else None)
+        student = CustomUser.objects.create_user(
+            email="student@example.com", phone="0612345699", password=self.password,
+            first_name="Student", last_name="Account", category=CustomUser.Category.STUDENT,
+        )
+        student.workplace = "Other"
+        with self.assertRaisesRegex(Exception, "workplace"):
+            student.full_clean()
+        self.assertFalse(account_admin.get_form(request, student)(data={
+            "email": student.email, "phone": student.phone, "first_name": student.first_name,
+            "last_name": student.last_name, "role": student.role, "category": 1,
+            "workplace": "Other", "is_active": "on",
+        }, instance=student).is_valid())
 
     def test_old_unversioned_routes_removed(self):
         for operation in ("register", "login", "forgot-password", "reset-password"):
@@ -355,7 +512,11 @@ class CategoryMigrationTests(TransactionTestCase):
         # Invalid fixtures must be repaired before restoring the latest schema.
         with connection.cursor() as cursor:
             cursor.execute("UPDATE user_customuser SET category = 'student' WHERE category = 'unexpected'")
-        MigrationExecutor(connection).migrate(self.migrate_to)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_to)
+        model = executor.loader.project_state(self.migrate_to).apps.get_model("user", "CustomUser")
+        model.objects.filter(is_staff=True, is_superuser=False, category__isnull=True).update(category=1)
+        MigrationExecutor(connection).migrate([("user", "0003_remove_customuser_user_valid_category_and_more")])
 
     def create_old_user(self, category, index, **extra):
         return self.old_user.objects.create(
@@ -399,3 +560,78 @@ class CategoryMigrationTests(TransactionTestCase):
             MigrationExecutor(connection).migrate(self.migrate_to)
         self.assertEqual(self.old_user.objects.get(pk=user.pk).category, "")
         self.old_user.objects.filter(pk=user.pk).update(category="student")
+
+
+class RoleMigrationTests(TransactionTestCase):
+    old = [("user", "0002_client_profile")]
+    new = [("user", "0003_remove_customuser_user_valid_category_and_more")]
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.old)
+        self.old_user = executor.loader.project_state(self.old).apps.get_model("user", "CustomUser")
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(self.new))
+
+    def create_old_user(self, index, **extra):
+        return self.old_user.objects.create(
+            email=f"legacy{index}@example.com", phone=f"+21261234560{index}",
+            first_name="Legacy", last_name="Account", password="pbkdf2_sha256$legacy$hash",
+            email_verified=True, **extra,
+        )
+
+    def test_backfill_preserves_accounts_and_privileges(self):
+        client = self.create_old_user(0, category=1)
+        admin_user = self.create_old_user(1, category=None, is_staff=True, is_superuser=True)
+        MigrationExecutor(connection).migrate(self.new)
+        model = MigrationExecutor(connection).loader.project_state(self.new).apps.get_model("user", "CustomUser")
+        for old, role in ((client, 1), (admin_user, 2)):
+            user = model.objects.get(pk=old.pk)
+            self.assertEqual(user.role, role)
+            for field in ("email", "phone", "password", "email_verified", "is_staff", "is_superuser", "category"):
+                self.assertEqual(getattr(user, field), getattr(old, field))
+
+    def test_staff_without_category_aborts_with_id(self):
+        user = self.create_old_user(0, category=None, is_staff=True)
+        with self.assertRaisesRegex(RuntimeError, f"IDs \\[{user.pk}\\]"):
+            MigrationExecutor(connection).migrate(self.new)
+        self.assertEqual(self.old_user.objects.get(pk=user.pk).password, user.password)
+        self.old_user.objects.filter(pk=user.pk).update(category=1)
+
+
+@override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": {"auth": "1000/minute"}})
+class ConcurrentResendTests(TransactionTestCase):
+    def test_two_resends_claim_one_code(self):
+        user = CustomUser.objects.create_user(
+            email="concurrent@example.com", phone="0612345678", password="Strong-Pass-932!",
+            first_name="Concurrent", last_name="Account", category=CustomUser.Category.STUDENT,
+            verification_sent_at=timezone.now() - timedelta(seconds=60),
+        )
+        sending = threading.Event()
+        release = threading.Event()
+        sent = []
+        results = []
+
+        def slow_mail(*args, **kwargs):
+            sent.append(args[1])
+            sending.set()
+            release.wait(timeout=5)
+            return 1
+
+        def request():
+            try:
+                response = APIClient().post("/api/v1/auth/register/", {
+                    "email": user.email, "action": "resend",
+                }, format="json")
+                results.append(response.status_code)
+            finally:
+                release.set()
+
+        with patch("app.user.views.send_mail", side_effect=slow_mail):
+            worker = threading.Thread(target=request)
+            worker.start()
+            self.assertTrue(sending.wait(timeout=5))
+            request()
+            worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(results, [200, 200])
+        self.assertEqual(len(sent), 1)

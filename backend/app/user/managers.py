@@ -22,6 +22,9 @@ class CustomUserManager(BaseUserManager):
         return user
 
     def create_superuser(self, email, password=None, **extra_fields):
+        from .models import CustomUser
+
+        extra_fields.setdefault("role", CustomUser.Role.ADMIN)
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("is_active", True)
@@ -29,4 +32,6 @@ class CustomUserManager(BaseUserManager):
         for field in ("is_staff", "is_superuser", "is_active", "email_verified"):
             if extra_fields.get(field) is not True:
                 raise ValueError(f"A superuser must have {field}=True.")
+        if extra_fields["role"] != CustomUser.Role.ADMIN:
+            raise ValueError("A superuser must have role=ADMIN.")
         return self.create_user(email, password, **extra_fields)

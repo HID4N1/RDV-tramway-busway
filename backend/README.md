@@ -77,6 +77,12 @@ and the card serial; only the account owner or an admin may change that serial.
 No profile-edit endpoint is included.
 Public registration never grants staff or superuser privileges. A pending account
 has `email_verified=false`; login requires both a verified email and `is_active=true`.
+Public registration always assigns application role `client`, regardless of any
+privileged fields in the request. `createsuperuser` assigns application role `admin`,
+activates and verifies the account, and sets Django staff and superuser flags.
+Django superusers can assign `client`, `admin`, or `supervisor` in Django admin.
+Application roles do not grant Django staff status, superuser status, groups, or permissions.
+Clients require a student or employee category; admins and supervisors may omit it.
 
 Emails are trimmed and lowercased. Moroccan mobile numbers are stored in
 `+2126XXXXXXXX` or `+2127XXXXXXXX` form. Local numbers, the `+212` prefix, and
@@ -95,8 +101,18 @@ Confirm the email on the same endpoint with the six-digit code from the email:
 
 Returns HTTP 200 on success. Codes are hashed in the database, expire after
 10 minutes, allow at most five attempts, and are cleared after successful use.
-Invalid, expired, exhausted, and reused codes return HTTP 400. This scope has no
-resend operation; expired or exhausted pending accounts require administrator intervention.
+Invalid, expired, exhausted, and reused codes return HTTP 400. To resend a code:
+
+```json
+{"email": "sara@example.com", "action": "resend"}
+```
+
+An eligible active, unverified account receives a new code after a 60-second
+cooldown measured from the initial send or last successful resend. The new code
+replaces the old one, lasts 10 minutes, and allows five attempts. Expired or
+exhausted codes can be replaced. A well-formed resend returns HTTP 200 with
+`{"detail": "If the account is eligible, a verification email has been sent."}`
+even for unknown, verified, or inactive addresses. Mail failures return HTTP 503.
 
 ### Login: POST /api/v1/auth/login/
 
@@ -109,10 +125,15 @@ resend operation; expired or exhausted pending accounts require administrator in
 
 The identifier may also be `0612345678` or `+212612345678`.
 Returns HTTP 200 with `access` and a `user` object containing
-`id`, `first_name`, `last_name`, `email`, `phone`, `category`,
+`id`, `first_name`, `last_name`, `email`, `phone`, `role`, `category`,
 `educational_establishment`, `workplace`, and `subscription_card_serial_number`.
-The public category is always `student` or `employee` (or null for an admin without
-one); database integers are never exposed.
+The public role is `client`, `admin`, or `supervisor`; the category is `student`,
+`employee`, or null for a privileged account without one. Database integers are
+never exposed. All three roles use this login endpoint.
+
+```json
+{"access": "<15-minute JWT>", "user": {"id": 1, "first_name": "Sara", "last_name": "Bennani", "email": "sara@example.com", "phone": "+212612345678", "role": "client", "category": "student", "educational_establishment": "Hassan II University", "workplace": "", "subscription_card_serial_number": "00001234"}}
+```
 The access token lasts 15 minutes. No refresh token is issued.
 Invalid credentials, pending accounts, and inactive accounts return HTTP 401.
 JWT authentication is configured to check password changes when tokens are used.
@@ -193,7 +214,8 @@ It then fills a temporary integer field before replacing the original category:
 | `employee` | `2` (Employee) | `employee` |
 | Empty staff/superuser category | `NULL` | `null` |
 
-A database check constraint permits only 1 and 2, or NULL for staff/superusers.
+A database check constraint permits only 1 and 2, or NULL for application admins
+and supervisors after migration `0003`.
 Django model forms expose the category choices as a dropdown. Existing accounts,
 password hashes, and verification state are retained. Do not delete or recreate
 `db.sqlite3`. All four routes now use `/api/v1/auth/`; the previous unversioned
@@ -202,3 +224,11 @@ routes return 404. Password-reset emails continue to open the frontend reset pag
 Focused tests also cover category mapping and database constraints, optional and
 incompatible organizations, nullable and unique serials with leading zeros,
 model-form choices, legacy migration preservation and failure, and removed routes.
+
+Migration `0003` assigns existing Django superusers application role `admin` and
+other accounts role `client`. It aborts before changing data if a staff-only
+account has no category, reporting its ID so its application role or client
+category can be decided explicitly. It also reports existing organization fields
+that conflict with the category. The migration preserves account IDs, passwords,
+verification state, and Django privileges. After reviewing any reported IDs, apply
+it locally with `uv run python manage.py migrate` from `backend/`.

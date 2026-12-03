@@ -33,11 +33,15 @@ class CategoryField(serializers.ChoiceField):
 
 class ClientProfileSerializer(serializers.ModelSerializer):
     category = CategoryField(allow_null=True)
+    role = serializers.SerializerMethodField()
+
+    def get_role(self, obj):
+        return CustomUser.Role(obj.role).api_value
 
     class Meta:
         model = CustomUser
         fields = (
-            "id", "first_name", "last_name", "email", "phone", "category",
+            "id", "first_name", "last_name", "email", "phone", "role", "category",
             "educational_establishment", "workplace", "subscription_card_serial_number",
         )
         # This serializer only exposes the login response; no profile update route exists.
@@ -70,12 +74,9 @@ class RegisterSerializer(EmailSerializer):
 
     def validate(self, attrs):
         errors = {}
-        incompatible = (
-            "workplace" if attrs["category"] == CustomUser.Category.STUDENT
-            else "educational_establishment"
-        )
-        if attrs.get(incompatible):
-            errors[incompatible] = ["This field does not apply to the selected category."]
+        errors.update(CustomUser.profile_errors(
+            attrs["category"], attrs.get("educational_establishment"), attrs.get("workplace")
+        ))
         for field in ("email", "phone"):
             if CustomUser.objects.filter(**{field: attrs[field]}).exists():
                 errors[field] = ["An account with this identifier already exists."]
