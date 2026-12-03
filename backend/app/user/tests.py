@@ -6,6 +6,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.tokens import default_token_generator
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib import admin
 from django.core.management import call_command
 from django.test import RequestFactory
@@ -96,6 +97,59 @@ class AuthTests(APITestCase):
         self.assertEqual(self.login(password=self.password).status_code, 401)
         self.assertEqual(self.post("reset-password", data).status_code, 400)
 
+    def test_session_revocation_and_role_change(self):
+        user = self.verified_user()
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        url = self.base + "session/"
+        self.assertEqual(client.get(url).data["user"]["role"], "client")
+        user.role = CustomUser.Role.SUPERVISOR
+        user.category = None
+        user.save(update_fields=["role", "category"])
+        self.assertEqual(client.get(url).data["user"]["role"], "supervisor")
+        self.assertEqual(client.post(url).status_code, 200)
+        self.assertEqual(client.get(url).status_code, 401)
+        self.assertEqual(client.get(url).status_code, 401)
+
+    def test_password_reset_revokes_copied_session(self):
+        self.verified_user()
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        self.assertEqual(client.get(self.base + "session/").status_code, 200)
+        data = self.reset_data()
+        self.assertEqual(self.post("reset-password", data).status_code, 200)
+        self.assertEqual(client.get(self.base + "session/").status_code, 401)
+
+    def test_expired_session_token_is_rejected(self):
+        self.verified_user()
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        future = timezone.now() + timedelta(minutes=16)
+        with patch("rest_framework_simplejwt.tokens.aware_utcnow", return_value=future):
+            self.assertEqual(client.get(self.base + "session/").status_code, 401)
+
+    def test_registration_mail_failure_is_recoverable(self):
+        with patch("app.user.views.send_mail", side_effect=RuntimeError("mail down")):
+            response = self.post("register", self.payload)
+        self.assertEqual(response.status_code, 503)
+        user = CustomUser.objects.get()
+        self.assertFalse(user.email_verified)
+        user.verification_sent_at = timezone.now() - timedelta(seconds=60)
+        user.save(update_fields=["verification_sent_at"])
+        self.assertEqual(self.post("register", {"email": user.email, "action": "resend"}).status_code, 200)
+
+    def test_malformed_registration_and_unknown_role(self):
+        self.assertEqual(self.post("register", ["unexpected"]).status_code, 400)
+        user = self.verified_user()
+        user.role = 99
+        # The database check blocks invalid roles; emulate a bad legacy row in memory.
+        with patch("app.user.views.CustomUser.objects.filter") as users:
+            users.return_value.first.return_value = user
+            self.assertEqual(self.login().status_code, 401)
+
     def test_normalized_duplicates(self):
         self.register()
         for changes, field in (
@@ -151,8 +205,9 @@ class AuthTests(APITestCase):
 
     def test_verification_attempt_limit(self):
         code = self.register()
+        wrong = "000000" if code != "000000" else "111111"
         for _ in range(5):
-            self.assertEqual(self.verify("wrong-code").status_code, 400)
+            self.assertEqual(self.verify(wrong).status_code, 400)
         self.assertEqual(self.verify(code).status_code, 400)
         user = CustomUser.objects.get()
         self.assertEqual(user.verification_attempts, 5)
@@ -643,3 +698,43 @@ class ConcurrentResendTests(TransactionTestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(results, [200, 200])
         self.assertEqual(len(sent), 1)
+
+
+@override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": {"auth": "1000/minute"}})
+class ConcurrentVerifyTests(TransactionTestCase):
+    def test_code_can_be_claimed_only_once(self):
+        code = "123456"
+        user = CustomUser.objects.create_user(
+            email="concurrent-verify@example.com", phone="0612345678", password="Strong-Pass-932!",
+            first_name="Concurrent", last_name="Verify", category=CustomUser.Category.STUDENT,
+            verification_code_hash=make_password(code),
+            verification_expires_at=timezone.now() + timedelta(minutes=10),
+        )
+        barrier = threading.Barrier(2)
+        results = []
+
+        def check_together(value, hashed):
+            barrier.wait(timeout=5)
+            return check_password(value, hashed)
+
+        def request():
+            response = APIClient().post("/api/v1/auth/register/", {
+                "email": user.email, "verification_code": code,
+            }, format="json")
+            results.append(response.status_code)
+
+        with patch("app.user.views.check_password", side_effect=check_together):
+            workers = [threading.Thread(target=request) for _ in range(2)]
+            for worker in workers: worker.start()
+            for worker in workers: worker.join(timeout=10)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertIn(sorted(results), ([200, 400], [400, 400]))
+        user.refresh_from_db()
+        if not user.email_verified:
+            response = APIClient().post("/api/v1/auth/register/", {
+                "email": user.email, "verification_code": code,
+            }, format="json")
+            self.assertEqual(response.status_code, 200)
+            user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        self.assertEqual(user.verification_code_hash, "")

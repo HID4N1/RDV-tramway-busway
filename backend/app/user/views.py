@@ -1,5 +1,5 @@
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -14,13 +14,14 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken
 
 from utility.identifiers import normalize_email, normalize_phone
-from .models import CustomUser
+from .models import AuthSession, CustomUser
 from .serializers import (
     ClientProfileSerializer, EmailSerializer, LoginSerializer, RegisterSerializer,
     ResetPasswordSerializer, VerifySerializer,
@@ -32,6 +33,11 @@ class AuthView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth"
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class RegisterView(AuthView):
@@ -46,6 +52,8 @@ class RegisterView(AuthView):
         )
 
     def post(self, request):
+        if not isinstance(request.data, dict):
+            return Response({"detail": "Invalid request body."}, status=400)
         if "verification_code" in request.data:
             return self.verify(request)
         if request.data.get("action") == "resend":
@@ -68,12 +76,15 @@ class RegisterView(AuthView):
                     ),
                     verification_sent_at=now,
                 )
-                self.send_code(user, code)
         except IntegrityError:
             return Response(
                 {"detail": "An account with this email, phone, or card serial number already exists."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            self.send_code(user, code)
+        except Exception:
+            return Response({"detail": "Account created, but verification email could not be sent. Try resending after 60 seconds."}, status=503)
         return Response(
             {"detail": "Account created. Check your email for a verification code."},
             status=status.HTTP_201_CREATED,
@@ -120,30 +131,34 @@ class RegisterView(AuthView):
     def verify(self, request):
         serializer = VerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            user = CustomUser.objects.select_for_update().filter(
-                email=serializer.validated_data["email"]
-            ).first()
-            if (
-                not user or user.email_verified or not user.is_active
-                or not user.verification_code_hash
-                or not user.verification_expires_at
-                or user.verification_expires_at <= timezone.now()
-                or user.verification_attempts >= settings.EMAIL_VERIFICATION_MAX_ATTEMPTS
-            ):
-                return Response({"detail": "Invalid or expired verification code."}, status=400)
-            user.verification_attempts += 1
-            valid = check_password(
-                serializer.validated_data["verification_code"], user.verification_code_hash
-            )
-            if valid:
-                user.email_verified = True
-                user.verification_code_hash = ""
-                user.verification_expires_at = None
-            user.save(update_fields=[
-                "verification_attempts", "email_verified",
-                "verification_code_hash", "verification_expires_at",
-            ])
+        try:
+            with transaction.atomic():
+                user = CustomUser.objects.select_for_update().filter(
+                    email=serializer.validated_data["email"]
+                ).first()
+                if (
+                    not user or user.email_verified or not user.is_active
+                    or not user.verification_code_hash
+                    or not user.verification_expires_at
+                    or user.verification_expires_at <= timezone.now()
+                    or user.verification_attempts >= settings.EMAIL_VERIFICATION_MAX_ATTEMPTS
+                ):
+                    return Response({"detail": "Invalid or expired verification code."}, status=400)
+                user.verification_attempts += 1
+                valid = check_password(
+                    serializer.validated_data["verification_code"], user.verification_code_hash
+                )
+                if valid:
+                    user.email_verified = True
+                    user.verification_code_hash = ""
+                    user.verification_expires_at = None
+                user.save(update_fields=[
+                    "verification_attempts", "email_verified",
+                    "verification_code_hash", "verification_expires_at",
+                ])
+        except OperationalError:
+            # SQLite can reject a concurrent writer instead of waiting for a row lock.
+            return Response({"detail": "Invalid or expired verification code."}, status=400)
         if not valid:
             return Response({"detail": "Invalid or expired verification code."}, status=400)
         return Response({"detail": "Email verified. You can now log in."})
@@ -168,10 +183,16 @@ class LoginView(AuthView):
             valid = False
         else:
             valid = user.check_password(password)
-        if not valid or not user.is_active or not user.email_verified:
+        if not valid or not user.is_active or not user.email_verified or user.role not in CustomUser.Role.values:
             return Response({"detail": "Invalid credentials or unavailable account."}, status=401)
+        token = AccessToken.for_user(user)
+        AuthSession.objects.filter(expires_at__lte=timezone.now()).delete()
+        AuthSession.objects.create(
+            jti=token["jti"], user=user,
+            expires_at=datetime.fromtimestamp(token["exp"], tz=datetime_timezone.utc),
+        )
         return Response({
-            "access": str(AccessToken.for_user(user)),
+            "access": str(token),
             "user": ClientProfileSerializer(user).data,
         })
 
@@ -230,4 +251,22 @@ class ResetPasswordView(AuthView):
             serializer.is_valid(raise_exception=True)
             user.set_password(serializer.validated_data["new_password"])
             user.save(update_fields=["password"])
+            AuthSession.objects.filter(user=user).delete()
         return Response({"detail": "Password reset successfully."})
+
+
+class SessionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def get(self, request):
+        return Response({"user": ClientProfileSerializer(request.user).data})
+
+    def post(self, request):
+        token = request.auth
+        AuthSession.objects.filter(jti=token["jti"], user=request.user).delete()
+        return Response({"detail": "Signed out."})

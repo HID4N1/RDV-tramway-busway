@@ -22,10 +22,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-z5_a6(hwdmw#i4!38i!df_sh0kki&f9^7hp4d2&r_#us!_a0ac'
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get("DEBUG", "false").lower() == "true"
 
 ALLOWED_HOSTS = []
 
@@ -126,22 +126,43 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = "user.CustomUser"
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", SECRET_KEY)
-DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-DEFAULT_FROM_EMAIL = "noreply@rdvtramwaybusway.local"
-FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000")
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = "django-development-only-key-do-not-use-in-production"
+    else:
+        raise RuntimeError("DJANGO_SECRET_KEY is required when DJANGO_DEBUG is false")
+if not DEBUG and len(SECRET_KEY) < 50:
+    raise RuntimeError("DJANGO_SECRET_KEY must contain at least 50 characters")
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+
+ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+if not DEBUG and (not os.environ.get("DJANGO_ALLOWED_HOSTS") or "*" in ALLOWED_HOSTS):
+    raise RuntimeError("Set explicit DJANGO_ALLOWED_HOSTS for production")
+
+EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend" if DEBUG else "")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@rdvtramwaybusway.local" if DEBUG else "")
+FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000" if DEBUG else "")
+
+if not DEBUG and (
+    not EMAIL_BACKEND or EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend"
+    or not DEFAULT_FROM_EMAIL or not FRONTEND_BASE_URL.startswith("https://")
+):
+    raise RuntimeError("Configure production email and HTTPS FRONTEND_BASE_URL")
+
 EMAIL_VERIFICATION_TIMEOUT = 600
 EMAIL_VERIFICATION_MAX_ATTEMPTS = 5
 EMAIL_VERIFICATION_RESEND_COOLDOWN = 60
 PASSWORD_RESET_TIMEOUT = 600
+DATA_UPLOAD_MAX_MEMORY_SIZE = 65536
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "app.user.authentication.SessionJWTAuthentication",
     ],
+    "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_RATES": {"auth": "20/minute"},
 }
 SIMPLE_JWT = {

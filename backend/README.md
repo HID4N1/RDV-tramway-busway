@@ -9,8 +9,8 @@ The project and initial migration are already created. Install the locked depend
 
 ```sh
 uv sync --locked
-uv run python manage.py migrate
-uv run python manage.py runserver
+DJANGO_DEBUG=true uv run python manage.py migrate
+DJANGO_DEBUG=true uv run python manage.py runserver
 ```
 
 SQLite uses `backend/db.sqlite3`. Local emails, including verification codes and reset links, appear in the server console. They never appear in API responses.
@@ -20,16 +20,25 @@ Configuration environment variables:
 | Variable | Local default |
 | --- | --- |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` |
-| `DJANGO_SECRET_KEY` | Development key in settings |
-| `DJANGO_DEBUG` | `true` |
+| `DJANGO_SECRET_KEY` | Development-only key when debug is explicitly enabled |
+| `DJANGO_DEBUG` | `false`; set `true` for local development |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` |
+| `DJANGO_EMAIL_BACKEND` | Console backend only when debug is enabled |
+| `DEFAULT_FROM_EMAIL` | Local sender only when debug is enabled |
 
-Set a private secret key, disable debug, and configure hosts before deployment.
+Production requires a private key of at least 50 characters, explicit hosts,
+an email backend and sender, and an HTTPS `FRONTEND_BASE_URL`. Configure the
+chosen mail provider's credentials through its server-side settings. Configure
+TLS termination, trusted proxy headers, HTTPS redirects, and HSTS after the
+deployment topology and domains are decided. The default in-process throttle
+cache is not shared across workers; use a shared cache and configure the trusted
+client IP path before public launch. Never trust caller-supplied forwarded IP headers.
 
 ## Endpoints
 
 All four endpoints accept POST requests with `Content-Type: application/json`.
-There are no admin, refresh, or additional API routes.
+There is no refresh token. The private `/api/v1/auth/session/` route validates
+the current bearer token with GET and revokes it with POST.
 
 ### Register: POST /api/v1/auth/register/
 
@@ -136,7 +145,9 @@ never exposed. All three roles use this login endpoint.
 ```
 The access token lasts 15 minutes. No refresh token is issued.
 Invalid credentials, pending accounts, and inactive accounts return HTTP 401.
-JWT authentication is configured to check password changes when tokens are used.
+JWT authentication checks password changes and the server-side session record.
+Logout revokes one session; password reset revokes all sessions for that account.
+Role and active/verified status are checked against the current database row.
 
 ### Forgot password: POST /api/v1/auth/forgot-password/
 

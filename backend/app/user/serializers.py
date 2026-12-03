@@ -58,7 +58,7 @@ class RegisterSerializer(EmailSerializer):
     subscription_card_serial_number = serializers.CharField(
         max_length=255, required=False, allow_blank=True, allow_null=True, default=None,
     )
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
 
     def validate_phone(self, value):
         try:
@@ -92,18 +92,18 @@ class RegisterSerializer(EmailSerializer):
 
 
 class VerifySerializer(EmailSerializer):
-    verification_code = serializers.CharField(max_length=128, trim_whitespace=False)
+    verification_code = serializers.RegexField(r"^\d{6}$", max_length=6)
 
 
 class LoginSerializer(serializers.Serializer):
     identifier = serializers.CharField(max_length=254)
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
 
 
 class ResetPasswordSerializer(serializers.Serializer):
     uid = serializers.CharField(max_length=128)
     token = serializers.CharField(max_length=256)
-    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
 
     def validate_new_password(self, value):
         try:

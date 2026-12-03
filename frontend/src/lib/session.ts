@@ -1,11 +1,13 @@
 import "server-only";
 import { EncryptJWT, jwtDecrypt } from "jose";
+import { createHash } from "node:crypto";
+import { apiBaseUrl } from "./auth-service";
 import type { User } from "./auth-service";
 
 export const sessionCookie = "rdv_session";
 const secret = process.env.AUTH_SESSION_SECRET;
 if (!secret || secret.length < 32) throw new Error("AUTH_SESSION_SECRET must contain at least 32 characters");
-const key = new TextEncoder().encode(secret.slice(0, 32));
+const key = createHash("sha256").update(secret).digest();
 
 export const cookieOptions = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/" };
 
@@ -30,10 +32,27 @@ export async function createSession(access: string, user: User, exp: number) {
 }
 
 export async function readSession(value?: string): Promise<User | null> {
+  const access = await sessionAccess(value);
+  if (!access) return null;
+  try {
+    const response = await fetch(new URL("auth/session/", apiBaseUrl), {
+      headers: { Authorization: `Bearer ${access}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object") return null;
+    const user = safeUser((data as { user?: unknown }).user);
+    return user && ["client", "admin", "supervisor"].includes(user.role) ? user : null;
+  } catch { return null; }
+}
+
+export async function sessionAccess(value?: string): Promise<string | null> {
   if (!value) return null;
   try {
     const { payload } = await jwtDecrypt(value, key, { clockTolerance: 0 });
     if (typeof payload.access !== "string" || !tokenExpiry(payload.access)) return null;
-    return safeUser(payload.user);
+    return safeUser(payload.user) ? payload.access : null;
   } catch { return null; }
 }

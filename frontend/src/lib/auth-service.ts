@@ -2,6 +2,11 @@ import "server-only";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 if (!baseUrl) throw new Error("NEXT_PUBLIC_API_URL is required");
+const parsedBaseUrl = new URL(baseUrl);
+if (!(["http:", "https:"].includes(parsedBaseUrl.protocol)) || parsedBaseUrl.username || parsedBaseUrl.password || !parsedBaseUrl.pathname.endsWith("/api/v1/")) {
+  throw new Error("NEXT_PUBLIC_API_URL must be a credential-free /api/v1/ URL");
+}
+export const apiBaseUrl = parsedBaseUrl;
 
 const endpoints = {
   register: "auth/register/",
@@ -21,11 +26,12 @@ type Endpoint = keyof typeof endpoints;
 
 export async function authRequest<T>(endpoint: Endpoint, payload: object): Promise<AuthResult<T>> {
   try {
-    const response = await fetch(new URL(endpoints[endpoint], baseUrl), {
+    const response = await fetch(new URL(endpoints[endpoint], apiBaseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload),
       cache: "no-store",
+      signal: AbortSignal.timeout(5000),
     });
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.includes("application/json")) {
@@ -49,10 +55,10 @@ export async function authRequest<T>(endpoint: Endpoint, payload: object): Promi
 
 export async function resetLinkUser(uid: string, token: string): Promise<AuthResult<{ first_name: string; last_name: string }>> {
   try {
-    const url = new URL(endpoints.resetPassword, baseUrl);
+    const url = new URL(endpoints.resetPassword, apiBaseUrl);
     url.searchParams.set("uid", uid);
     url.searchParams.set("token", token);
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     const data = await response.json();
     return response.ok
       ? { ok: true, status: response.status, data }
