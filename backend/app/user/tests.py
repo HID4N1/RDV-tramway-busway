@@ -115,6 +115,9 @@ class AuthTests(APITestCase):
         user.role = CustomUser.Role.SUPERVISOR
         user.category = None
         user.save(update_fields=["role", "category"])
+        self.assertEqual(client.get(url).status_code, 401)
+        access = self.login().data["access"]
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
         self.assertEqual(client.get(url).data["user"]["role"], "supervisor")
         self.assertEqual(client.post(url).status_code, 200)
         self.assertEqual(client.get(url).status_code, 401)
@@ -481,7 +484,7 @@ class AuthTests(APITestCase):
 
     def test_database_role_and_profile_constraints(self):
         user = self.verified_user()
-        for changes in ({"role": 0}, {"role": 4}, {"workplace": "Other"}):
+        for changes in ({"role": 0}, {"role": 5}, {"workplace": "Other"}):
             with self.subTest(changes=changes), self.assertRaises(IntegrityError), transaction.atomic():
                 CustomUser.objects.filter(pk=user.pk).update(**changes)
         user.category = CustomUser.Category.EMPLOYEE
@@ -513,7 +516,8 @@ class AuthTests(APITestCase):
             self.assertEqual(response.data["user"]["role"], role.api_value)
             user.email_verified = False
             user.save(update_fields=["email_verified"])
-            self.assertEqual(self.login(identifier=user.email).status_code, 401)
+            self.assertEqual(self.login(identifier=user.email).status_code,
+                             200 if role == CustomUser.Role.AGENT else 401)
             user.email_verified = True
             user.is_active = False
             user.save(update_fields=["email_verified", "is_active"])
@@ -550,7 +554,8 @@ class AuthTests(APITestCase):
             self.assertTrue(form.is_valid(), form.errors)
             user = form.save()
             self.assertEqual(user.role, role)
-            self.assertFalse(user.is_staff or user.is_superuser)
+            self.assertEqual(user.is_staff, role == CustomUser.Role.ADMIN)
+            self.assertFalse(user.is_superuser)
             self.assertEqual(user.category, 1 if role == CustomUser.Role.CLIENT else None)
         student = CustomUser.objects.create_user(
             email="student@example.com", phone="0612345699", password=self.password,

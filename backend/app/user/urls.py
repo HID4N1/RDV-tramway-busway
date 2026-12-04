@@ -1,6 +1,7 @@
 from django.urls import path
 
-from .views import ForgotPasswordView, LoginView, RegisterView, ResetPasswordView, SessionView
+from .views import (ForgotPasswordView, LoginView, RegisterView, ResetPasswordView, SessionView,
+                    AgentListCreateView, AgentDetailView, AgentActivationView, AgentPasswordView)
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
@@ -8,4 +9,9 @@ urlpatterns = [
     path("forgot-password/", ForgotPasswordView.as_view(), name="forgot-password"),
     path("reset-password/", ResetPasswordView.as_view(), name="reset-password"),
     path("session/", SessionView.as_view(), name="auth-session"),
+
+    path("agents/", AgentListCreateView.as_view(), name="agent-list"),
+    path("agents/<int:pk>/", AgentDetailView.as_view(), name="agent-detail"),
+    path("agents/<int:pk>/activation/", AgentActivationView.as_view(), name="agent-activation"),
+    path("agents/<int:pk>/password/", AgentPasswordView.as_view(), name="agent-password"),
 ]

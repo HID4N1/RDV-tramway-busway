@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower
 import uuid
 
 from utility.identifiers import normalize_email, normalize_phone
@@ -12,6 +13,7 @@ class CustomUser(AbstractUser):
         CLIENT = 1, "Client"
         ADMIN = 2, "Admin"
         SUPERVISOR = 3, "Supervisor"
+        AGENT = 4, "Agent"
 
         @property
         def api_value(self):
@@ -46,12 +48,13 @@ class CustomUser(AbstractUser):
 
     class Meta(AbstractUser.Meta):
         constraints = [
+            models.UniqueConstraint(Lower("email"), name="user_email_case_insensitive_unique"),
             models.CheckConstraint(
                 condition=(models.Q(category__in=[1, 2], category__isnull=False)
-                           | models.Q(role__in=[2, 3], category__isnull=True)),
+                           | models.Q(role__in=[2, 3, 4], category__isnull=True)),
                 name="user_valid_category",
             ),
-            models.CheckConstraint(condition=models.Q(role__in=[1, 2, 3]), name="user_valid_role"),
+            models.CheckConstraint(condition=models.Q(role__in=[1, 2, 3, 4]), name="user_valid_role"),
             models.CheckConstraint(
                 condition=~models.Q(category=1) | models.Q(workplace=""),
                 name="user_student_no_workplace",
@@ -79,6 +82,24 @@ class CustomUser(AbstractUser):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        previous = type(self).objects.filter(pk=self.pk).values("password", "is_active", "role", "is_superuser").first() if self.pk else None
+        if self.is_superuser:
+            self.role = self.Role.ADMIN
+        if self.role == self.Role.AGENT:
+            self.email_verified = True
+            self.category = None
+            self.educational_establishment = ""
+            self.workplace = ""
+            self.subscription_card_serial_number = None
+            if kwargs.get("update_fields") is not None and previous and previous["role"] != self.role:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                    "email_verified", "category", "educational_establishment", "workplace",
+                    "subscription_card_serial_number",
+                }
+        if not self.is_superuser:
+            self.is_staff = self.role == self.Role.ADMIN
+            if previous and previous["role"] != self.role and kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"is_staff"}
         self.email = normalize_email(self.email)
         self.phone = normalize_phone(self.phone)
         self.educational_establishment = self.educational_establishment.strip()
@@ -87,6 +108,20 @@ class CustomUser(AbstractUser):
             self.subscription_card_serial_number or ""
         ).strip() or None
         super().save(*args, **kwargs)
+        if not self.is_superuser and (previous is None or previous["role"] != self.role or previous["is_superuser"]):
+            from django.contrib.auth.models import Group
+            managed = Group.objects.filter(name="RDV Account Administrators").first()
+            if managed:
+                if previous and (previous["role"] != self.role or previous["is_superuser"]):
+                    self.groups.clear()
+                    self.user_permissions.clear()
+                if self.role == self.Role.ADMIN:
+                    self.groups.add(managed)
+                else:
+                    self.groups.remove(managed)
+        if previous and (previous["password"] != self.password or
+                         previous["is_active"] != self.is_active or previous["role"] != self.role):
+            AuthSession.objects.filter(user=self).delete()
 
     def __str__(self):
         return self.email
@@ -115,3 +150,17 @@ class AuthEmailDelivery(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     next_attempt_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class Agent(CustomUser):
+    class Meta:
+        proxy = True
+        verbose_name = "Agent"
+        verbose_name_plural = "Agents"
+
+
+class Client(CustomUser):
+    class Meta:
+        proxy = True
+        verbose_name = "Client"
+        verbose_name_plural = "Clients"

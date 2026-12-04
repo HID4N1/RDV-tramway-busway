@@ -111,3 +111,67 @@ class ResetPasswordSerializer(serializers.Serializer):
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages)
         return value
+
+
+class AgentSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(max_length=254)
+    phone = serializers.CharField(max_length=64)
+
+    class Meta:
+        model = CustomUser
+        fields = ("id", "first_name", "last_name", "email", "phone", "is_active")
+        read_only_fields = ("id",)
+
+    def validate_email(self, value):
+        value = normalize_email(value)
+        matches = CustomUser.objects.filter(email__iexact=value)
+        if self.instance:
+            matches = matches.exclude(pk=self.instance.pk)
+        if matches.exists():
+            raise serializers.ValidationError("An account with this email already exists.")
+        return value
+
+    def validate_phone(self, value):
+        try:
+            value = normalize_phone(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        matches = CustomUser.objects.filter(phone=value)
+        if self.instance:
+            matches = matches.exclude(pk=self.instance.pk)
+        if matches.exists():
+            raise serializers.ValidationError("An account with this phone already exists.")
+        return value
+
+    def validate(self, attrs):
+        for field in ("first_name", "last_name"):
+            if field in attrs and not attrs[field].strip():
+                raise serializers.ValidationError({field: "This field may not be blank."})
+        return attrs
+
+
+class AgentCreateSerializer(AgentSerializer):
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    class Meta(AgentSerializer.Meta):
+        fields = ("id", "first_name", "last_name", "email", "phone", "password")
+
+    def validate_password(self, value):
+        user = CustomUser(**{key: val for key, val in self.initial_data.items()
+                             if key in ("first_name", "last_name", "email", "phone")})
+        try:
+            validate_password(value, user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        return value
+
+
+class AgentPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    def validate_password(self, value):
+        try:
+            validate_password(value, self.context["user"])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        return value

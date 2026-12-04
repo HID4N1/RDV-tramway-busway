@@ -16,6 +16,10 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission
+from rest_framework import generics
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -26,7 +30,8 @@ from utility.email import enqueue_auth_email, render_auth_email
 from .models import AuthEmailDelivery, AuthSession, CustomUser
 from .serializers import (
     ClientProfileSerializer, EmailSerializer, LoginSerializer, RegisterSerializer,
-    ResetPasswordSerializer, VerifySerializer,
+    ResetPasswordSerializer, VerifySerializer, AgentSerializer, AgentCreateSerializer,
+    AgentPasswordSerializer,
 )
 
 
@@ -73,6 +78,8 @@ class RegisterView(AuthView):
             return self.verify(request)
         if request.data.get("action") == "resend":
             return self.resend(request)
+        if str(request.data.get("role", "")).lower() in ("agent", "4"):
+            return Response({"role": ["Agents must be created by an administrator."]}, status=400)
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         code = f"{secrets.randbelow(1000000):06d}"
@@ -221,7 +228,8 @@ class ForgotPasswordView(AuthView):
         serializer = EmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = CustomUser.objects.filter(
-            email=serializer.validated_data["email"], is_active=True, email_verified=True
+            email=serializer.validated_data["email"], is_active=True, email_verified=True,
+            role=CustomUser.Role.CLIENT,
         ).first()
         if user and user.has_usable_password():
             delivery_id = uuid.uuid4()
@@ -252,7 +260,8 @@ class ResetPasswordView(AuthView):
         try:
             user_id = urlsafe_base64_decode(uid).decode()
             users = CustomUser.objects.select_for_update() if lock else CustomUser.objects
-            user = users.get(pk=user_id, is_active=True, email_verified=True)
+            user = users.get(pk=user_id, is_active=True, email_verified=True,
+                             role=CustomUser.Role.CLIENT)
         except (ValueError, TypeError, OverflowError, UnicodeDecodeError, CustomUser.DoesNotExist):
             return None
         return user if default_token_generator.check_token(user, token) else None
@@ -295,3 +304,103 @@ class SessionView(APIView):
         token = request.auth
         AuthSession.objects.filter(jti=token["jti"], user=request.user).delete()
         return Response({"detail": "Signed out."})
+
+
+class IsAccountAdmin(BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_active and
+                    (user.is_superuser or user.role == CustomUser.Role.ADMIN))
+
+
+class AgentPagination(PageNumberPagination):
+    page_size = 20
+
+
+def reject_extra_fields(data, allowed):
+    if not isinstance(data, dict):
+        raise ValidationError({"detail": "Invalid request body."})
+    extra = set(data) - set(allowed)
+    if extra:
+        raise ValidationError({field: ["This field is not allowed."] for field in sorted(extra)})
+
+
+class AgentListCreateView(generics.ListCreateAPIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+    pagination_class = AgentPagination
+
+    def get_queryset(self):
+        queryset = CustomUser.objects.filter(role=CustomUser.Role.AGENT).order_by("id")
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) |
+                                       Q(email__icontains=search) | Q(phone__icontains=search))
+        active = self.request.query_params.get("is_active")
+        if active is not None:
+            if active.lower() not in ("true", "false"):
+                raise ValidationError({"is_active": "Use true or false."})
+            queryset = queryset.filter(is_active=active.lower() == "true")
+        return queryset
+
+    def get_serializer_class(self):
+        return AgentCreateSerializer if self.request.method == "POST" else AgentSerializer
+
+    def post(self, request, *args, **kwargs):
+        reject_extra_fields(request.data, AgentCreateSerializer.Meta.fields)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data.copy()
+        password = data.pop("password")
+        try:
+            user = CustomUser.objects.create_user(password=password, **data,
+                role=CustomUser.Role.AGENT, category=None, is_active=True,
+                is_staff=False, is_superuser=False, email_verified=True)
+        except IntegrityError:
+            raise ValidationError({"detail": "An account with this email or phone already exists."})
+        return Response(AgentSerializer(user).data, status=201)
+
+
+class AgentDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+    serializer_class = AgentSerializer
+    http_method_names = ["get", "patch", "put", "head", "options"]
+
+    def get_queryset(self):
+        return CustomUser.objects.filter(role=CustomUser.Role.AGENT)
+
+    def update(self, request, *args, **kwargs):
+        reject_extra_fields(request.data, ("first_name", "last_name", "email", "phone"))
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.save()
+        except IntegrityError:
+            raise ValidationError({"detail": "An account with this email or phone already exists."})
+        return Response(serializer.data)
+
+
+class AgentActivationView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+
+    def patch(self, request, pk):
+        reject_extra_fields(request.data, ("is_active",))
+        if type(request.data.get("is_active")) is not bool:
+            raise ValidationError({"is_active": "A boolean is required."})
+        user = generics.get_object_or_404(CustomUser.objects.filter(role=CustomUser.Role.AGENT), pk=pk)
+        user.is_active = request.data["is_active"]
+        user.save(update_fields=["is_active"])
+        return Response(AgentSerializer(user).data)
+
+
+class AgentPasswordView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+
+    def post(self, request, pk):
+        reject_extra_fields(request.data, ("password",))
+        user = generics.get_object_or_404(CustomUser.objects.filter(role=CustomUser.Role.AGENT), pk=pk)
+        serializer = AgentPasswordSerializer(data=request.data, context={"user": user})
+        serializer.is_valid(raise_exception=True)
+        user.set_password(serializer.validated_data["password"])
+        user.save(update_fields=["password"])
+        return Response({"detail": "Password updated."})

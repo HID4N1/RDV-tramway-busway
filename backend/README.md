@@ -1,6 +1,36 @@
 # RDVTRAMWAYBUSWAY accounts API
 
 Django 5.2, Django REST Framework, Simple JWT, uv, and SQLite.
+
+## Agent management
+
+Authenticated active application `admin` users and superusers can manage agents.
+Application admins receive Django staff access and narrowly scoped Users, Agents,
+and Clients permissions through the `RDV Account Administrators` group. Run
+`uv run python manage.py migrate` to add the agent role, case-insensitive email
+uniqueness, proxy admin entries, and group permissions. Existing account rows and
+password hashes remain in the same user table.
+
+| Method | Path | Request fields |
+| --- | --- | --- |
+| POST | `/api/v1/auth/agents/` | `first_name`, `last_name`, `email`, `phone`, `password` |
+| GET | `/api/v1/auth/agents/` | Query: `page`, `search`, `is_active=true\|false` |
+| GET | `/api/v1/auth/agents/{id}/` | None |
+| PATCH, PUT | `/api/v1/auth/agents/{id}/` | Any of `first_name`, `last_name`, `email`, `phone` |
+| PATCH | `/api/v1/auth/agents/{id}/activation/` | `is_active` boolean |
+| POST | `/api/v1/auth/agents/{id}/password/` | `password` |
+
+Agent creation verifies the account for login without sending email. Passwords
+are set by administrators. The public forgot/reset routes only operate on clients.
+Agent lists have 20 records per page, ordered by ID. All agent routes reject
+DELETE. Deactivation, password changes, and role changes revoke issued access
+sessions, including tokens held when an agent is later reactivated. This API
+issues access tokens only; it has no refresh endpoint or refresh tokens.
+
+In Django admin, Users contains all accounts, Agents contains only agents, and
+Clients contains only clients. All three sections edit the same user records and
+use deactivation instead of deletion. Non-superuser administrators cannot edit
+superusers or grant administrator roles or arbitrary Django permissions.
 Run all commands from this directory. Python 3.13 or later is required.
 
 ## Local setup
@@ -54,7 +84,7 @@ client IP path before public launch. Never trust caller-supplied forwarded IP he
 
 ## Endpoints
 
-All four endpoints accept POST requests with `Content-Type: application/json`.
+The public authentication endpoints accept POST requests with `Content-Type: application/json`.
 There is no refresh token. The private `/api/v1/auth/session/` route validates
 the current bearer token with GET and revokes it with POST.
 
@@ -107,8 +137,9 @@ has `email_verified=false`; login requires both a verified email and `is_active=
 Public registration always assigns application role `client`, regardless of any
 privileged fields in the request. `createsuperuser` assigns application role `admin`,
 activates and verifies the account, and sets Django staff and superuser flags.
-Django superusers can assign `client`, `admin`, or `supervisor` in Django admin.
-Application roles do not grant Django staff status, superuser status, groups, or permissions.
+Django superusers can assign `client`, `admin`, `supervisor`, or `agent` in Django admin.
+Application `admin` users receive staff status and account-management permissions;
+other non-superuser roles do not.
 Clients require a student or employee category; admins and supervisors may omit it.
 
 Emails are trimmed and lowercased. Moroccan mobile numbers are stored in
@@ -154,9 +185,9 @@ The identifier may also be `0612345678` or `+212612345678`.
 Returns HTTP 200 with `access` and a `user` object containing
 `id`, `first_name`, `last_name`, `email`, `phone`, `role`, `category`,
 `educational_establishment`, `workplace`, and `subscription_card_serial_number`.
-The public role is `client`, `admin`, or `supervisor`; the category is `student`,
+The public role is `client`, `admin`, `supervisor`, or `agent`; the category is `student`,
 `employee`, or null for a privileged account without one. Database integers are
-never exposed. All three roles use this login endpoint.
+never exposed. All four roles use this login endpoint.
 
 ```json
 {"access": "<15-minute JWT>", "user": {"id": 1, "first_name": "Sara", "last_name": "Bennani", "email": "sara@example.com", "phone": "+212612345678", "role": "client", "category": "student", "educational_establishment": "Hassan II University", "workplace": "", "subscription_card_serial_number": "00001234"}}
@@ -164,7 +195,8 @@ never exposed. All three roles use this login endpoint.
 The access token lasts 15 minutes. No refresh token is issued.
 Invalid credentials, pending accounts, and inactive accounts return HTTP 401.
 JWT authentication checks password changes and the server-side session record.
-Logout revokes one session; password reset revokes all sessions for that account.
+Logout revokes one session; password reset, admin password changes, deactivation,
+and role changes revoke all sessions for that account.
 Role and active/verified status are checked against the current database row.
 
 ### Forgot password: POST /api/v1/auth/forgot-password/
