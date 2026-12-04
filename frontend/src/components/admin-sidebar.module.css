@@ -1,21 +1,21 @@
-.shell { display: flex; flex-direction: column; height: 100%; color: #27313a; font-size: 13px; }
+.shell { display: flex; flex-direction: column; height: 100%; color: #fff; font-size: 13px; }
 .brand { padding: 20px 16px 14px; font-size: 12px; font-weight: 700; letter-spacing: .025em; white-space: nowrap; }
 .navigation { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; }
 .list, .children { list-style: none; margin: 0; padding: 0; }
 .list > li { margin-bottom: 2px; }
 .direct, .group, .child { display: flex; align-items: center; width: 100%; min-height: 34px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .direct, .group { gap: 10px; padding: 0 9px; }
-.child { padding: 0 9px 0 35px; font-size: 12px; color: #52606b; }
-.direct:hover, .group:hover, .child:hover { background: #eceff1; }
-.active, .active:hover { background: #e4ebf0; color: #1b425f; font-weight: 600; }
+.child { padding: 0 9px 0 35px; font-size: 12px; color: #fff; }
+.direct:hover, .group:hover, .child:hover { background: rgb(117 47 0 / 20%); }
+.active, .active:hover { background: rgb(117 47 0 / 32%); color: #fff; font-weight: 600; }
 .icon { width: 15px; height: 15px; flex: none; }
 .chevron { width: 13px; height: 13px; margin-left: auto; transition: transform .15s ease; }
 .chevronOpen { transform: rotate(180deg); }
-.account { flex: none; padding: 12px 16px 16px; border-top: 1px solid #e3e6e8; }
+.account { flex: none; padding: 12px 16px 16px; border-top: 1px solid rgb(255 255 255 / 24%); }
 .name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.role { min-height: 17px; margin-top: 2px; color: #66737e; font-size: 12px; }
+.role { min-height: 17px; margin-top: 2px; color: #fff; font-size: 12px; }
 .logoutButton { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; margin-top: 10px; padding: 5px 9px; border: 1px solid #b83b3b; border-radius: 5px; background: #b83b3b; color: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .logoutButton:hover:not(:disabled) { background: #9f2d2d; border-color: #9f2d2d; }
 .logoutButton:active:not(:disabled) { background: #822424; border-color: #822424; }
-.logoutButton:disabled { background: #f1dada; border-color: #e4bcbc; color: #733737; cursor: wait; }
-.direct:focus-visible, .group:focus-visible, .child:focus-visible, .logoutButton:focus-visible { outline: 2px solid #256a98; outline-offset: 2px; }
+.logoutButton:disabled { background: #a94b4b; border-color: #a94b4b; color: #fff; cursor: wait; }
+.direct:focus-visible, .group:focus-visible, .child:focus-visible, .logoutButton:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
