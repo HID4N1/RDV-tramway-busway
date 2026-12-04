@@ -246,7 +246,7 @@ throttling. Verification also has a persistent per-account attempt limit.
 ## Structure and verification
 
 - `config/`: settings and root URLs.
-- `app/user/`: account model, manager, serializers, four views and routes, migrations, and tests.
+- `app/user/`: account model, manager, serializers, four views and routes, migrations, and the `tests/` package.
 - `utility/`: shared identifier normalization.
 
 Run:
@@ -255,7 +255,7 @@ Run:
 uv run python manage.py migrate
 uv run python manage.py makemigrations --check --dry-run
 uv run python manage.py check
-uv run python manage.py test app.user
+uv run python manage.py test app.user.tests
 ```
 
 Tests use an isolated database and in-memory email backend. They cover the complete
