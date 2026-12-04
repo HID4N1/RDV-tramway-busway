@@ -1,5 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from rest_framework import serializers
 
 from utility.identifiers import normalize_email, normalize_phone
@@ -138,6 +139,14 @@ class AgentSerializer(serializers.ModelSerializer):
         fields = ("id", "first_name", "last_name", "email", "phone", "is_active", "locations", "location_ids")
         read_only_fields = ("id",)
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if isinstance(self.instance, CustomUser):
+            fields["location_ids"].child_relation.queryset = Location.objects.filter(
+                Q(is_active=True) | Q(agents__id=self.instance.pk)
+            ).distinct()
+        return fields
+
     def validate_email(self, value):
         value = normalize_email(value)
         matches = CustomUser.objects.filter(email__iexact=value)
@@ -195,6 +204,62 @@ class AgentPasswordSerializer(serializers.Serializer):
     def validate_password(self, value):
         try:
             validate_password(value, self.context["user"])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        return value
+
+
+class AdminClientSerializer(AgentSerializer):
+    category = CategoryField()
+
+    def get_fields(self):
+        return serializers.ModelSerializer.get_fields(self)
+
+    class Meta:
+        model = CustomUser
+        fields = ("id", "first_name", "last_name", "email", "phone", "category",
+                  "educational_establishment", "workplace", "email_verified", "is_active",
+                  "date_joined", "last_login")
+        read_only_fields = ("id", "is_active", "date_joined", "last_login")
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        school = attrs.get("educational_establishment", getattr(self.instance, "educational_establishment", ""))
+        workplace = attrs.get("workplace", getattr(self.instance, "workplace", ""))
+        errors = CustomUser.profile_errors(category, school, workplace)
+        if errors:
+            raise serializers.ValidationError(errors)
+        if self.instance and "email" in attrs and attrs["email"] != self.instance.email:
+            # A changed address needs a fresh verification decision. Old codes cannot verify it.
+            attrs.setdefault("email_verified", False)
+        return attrs
+
+    def update(self, instance, validated_data):
+        email_changed = "email" in validated_data and validated_data["email"] != instance.email
+        for key, value in validated_data.items():
+            setattr(instance, key, value)
+        if email_changed or validated_data.get("email_verified") is True:
+            instance.verification_code_hash = ""
+            instance.verification_expires_at = None
+            instance.verification_attempts = 0
+            instance.verification_sent_at = None
+        instance.save()
+        return instance
+
+
+class AdminClientCreateSerializer(AdminClientSerializer):
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+    email_verified = serializers.BooleanField(required=False, default=False)
+
+    class Meta(AdminClientSerializer.Meta):
+        fields = AdminClientSerializer.Meta.fields + ("password",)
+
+    def validate_password(self, value):
+        user = CustomUser(**{key: self.initial_data[key] for key in
+                             ("first_name", "last_name", "email", "phone") if key in self.initial_data})
+        try:
+            validate_password(value, user)
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages)
         return value

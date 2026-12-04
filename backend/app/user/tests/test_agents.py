@@ -185,8 +185,12 @@ class AgentTests(APITestCase):
         active.save(update_fields=["is_active"])
         self.assertEqual(agent.locations.count(), 1)
         self.assertEqual(self.client.get(url).data["locations"][0]["is_active"], False)
-        self.assertEqual(self.client.patch(url, {"location_ids": [active.pk]}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"location_ids": [active.pk]}, format="json").status_code, 200)
         self.assertEqual(agent.locations.count(), 1)
+        added = Location.objects.create(name="Added", address="C")
+        self.assertEqual(self.client.patch(url, {"location_ids": [active.pk, added.pk]}, format="json").status_code, 200)
+        self.assertEqual(set(agent.locations.values_list("id", flat=True)), {active.pk, added.pk})
+        self.assertEqual(self.client.patch(url, {"location_ids": [inactive.pk, added.pk]}, format="json").status_code, 400)
 
     def test_only_admins_assign_and_role_change_clears(self):
         location = Location.objects.create(name="Central", address="A")
