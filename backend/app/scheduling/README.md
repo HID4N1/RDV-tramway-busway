@@ -1,0 +1,5 @@
+# Scheduling
+
+`services.effective_occurrence(schedule, day)` is the shared eligibility check for an individual date. It uses Morocco local dates, the current booking horizon and cutoff, active place state, and the effective schedule exception. `list_availability` applies the same check across a bounded date range. An occurrence reference is `schedule_id:YYYY-MM-DD`.
+
+There is no reservation model yet. When reservations are added, creation must check eligibility again and atomically count reservations against the dated window's capacity. Store the meeting point, date, effective start/end times, and capacity or schedule reference needed for a durable reservation snapshot. Before schedule or exception edits, compare proposed effective occurrences with these snapshots: do not move or remove booked appointments, and do not lower capacity below the booked count. A closure or shorter booking horizon must leave existing reservations intact. These protections cannot be verified until reservations exist.
