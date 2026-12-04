@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'django_q',
     'app.user.apps.UserConfig',
+    'app.places.apps.PlacesConfig',
 ]
 
 MIDDLEWARE = [
