@@ -1,0 +1,3 @@
+.layout { display: flex; min-height: 100vh; }
+.sidebar { width: 220px; flex: 0 0 220px; height: 100vh; position: sticky; top: 0; background: #f8f9fa; border-right: 1px solid #e3e6e8; }
+.content { flex: 1; min-width: 0; padding: 24px; }
