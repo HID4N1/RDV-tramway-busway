@@ -31,7 +31,7 @@ from .models import AuthEmailDelivery, AuthSession, CustomUser
 from .serializers import (
     ClientProfileSerializer, EmailSerializer, LoginSerializer, RegisterSerializer,
     ResetPasswordSerializer, VerifySerializer, AgentSerializer, AgentCreateSerializer,
-    AgentPasswordSerializer,
+    AgentPasswordSerializer, ClientProfileUpdateSerializer, ClientPasswordChangeSerializer,
 )
 
 
@@ -304,6 +304,54 @@ class SessionView(APIView):
         token = request.auth
         AuthSession.objects.filter(jti=token["jti"], user=request.user).delete()
         return Response({"detail": "Signed out."})
+
+
+class IsClient(BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_active and
+                    user.role == CustomUser.Role.CLIENT)
+
+
+class ClientProfileView(APIView):
+    permission_classes = [IsAuthenticated, IsClient]
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get(self, request):
+        return Response(ClientProfileSerializer(request.user).data)
+
+    def patch(self, request):
+        reject_extra_fields(request.data, ClientProfileUpdateSerializer.Meta.fields)
+        serializer = ClientProfileUpdateSerializer(
+            request.user, data=request.data, partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                user = serializer.save()
+        except IntegrityError:
+            raise ValidationError({"detail": "The phone or card serial number is already in use."})
+        return Response(ClientProfileSerializer(user).data)
+
+
+class ClientPasswordChangeView(APIView):
+    permission_classes = [IsAuthenticated, IsClient]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+    http_method_names = ["post", "head", "options"]
+
+    def post(self, request):
+        reject_extra_fields(
+            request.data,
+            ("current_password", "new_password", "confirm_new_password"),
+        )
+        serializer = ClientPasswordChangeSerializer(
+            data=request.data, context={"user": request.user},
+        )
+        serializer.is_valid(raise_exception=True)
+        request.user.set_password(serializer.validated_data["new_password"])
+        request.user.save(update_fields=["password"])
+        return Response({"detail": "Password changed. Sign in again with your new password."})
 
 
 class IsAccountAdmin(BasePermission):

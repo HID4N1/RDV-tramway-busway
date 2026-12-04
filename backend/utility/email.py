@@ -12,7 +12,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django_q.tasks import async_task, schedule
 
-from app.user.models import AuthEmailDelivery
+from app.user.models import AuthEmailDelivery, PasswordChangeChallenge
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +25,15 @@ class EmailDeliveryError(Exception):
 
 
 def render_auth_email(kind, context):
-    name = "verification" if kind == AuthEmailDelivery.Kind.VERIFY else "password_reset"
-    subject = ("Verify your RDVTRAMWAYBUSWAY account" if kind == "verify"
-               else "Reset your RDVTRAMWAYBUSWAY password")
+    if kind == AuthEmailDelivery.Kind.VERIFY:
+        name = "verification"
+        subject = "Verify your RDVTRAMWAYBUSWAY account"
+    elif kind == AuthEmailDelivery.Kind.PASSWORD_CHANGE:
+        name = "password_change"
+        subject = "Verify your RDVTRAMWAYBUSWAY password change"
+    else:
+        name = "password_reset"
+        subject = "Reset your RDVTRAMWAYBUSWAY password"
     return (subject, render_to_string(f"email/{name}.txt", context),
             render_to_string(f"email/{name}.html", context))
 
@@ -38,8 +44,7 @@ def send_auth_email(delivery):
     message = EmailMultiAlternatives(delivery.subject, delivery.text_body,
                                      settings.DEFAULT_FROM_EMAIL, [recipient], cc=[], bcc=[])
     message.attach_alternative(delivery.html_body, "text/html")
-    message.idempotency_key = (f"verify-email/{delivery.user_id}/{delivery.pk}" if delivery.kind == "verify"
-                               else f"reset-password/{delivery.user_id}/{delivery.pk}")
+    message.idempotency_key = f"{delivery.kind}/{delivery.user_id}/{delivery.pk}"
     try:
         if message.send(fail_silently=False) != 1:
             raise EmailDeliveryError("no_delivery")
@@ -94,6 +99,10 @@ def deliver_auth_email(delivery_id):
     now = timezone.now()
     if now < delivery.next_attempt_at:
         return "deferred"
+    password_change = (
+        PasswordChangeChallenge.objects.filter(user=user).first()
+        if delivery.kind == AuthEmailDelivery.Kind.PASSWORD_CHANGE else None
+    )
     valid = (now < delivery.expires_at and user.is_active and
              (delivery.kind == "verify" and not user.email_verified and
               user.verification_expires_at == delivery.expires_at and
@@ -101,7 +110,11 @@ def deliver_auth_email(delivery_id):
               user.verification_attempts < settings.EMAIL_VERIFICATION_MAX_ATTEMPTS or
               delivery.kind == "reset" and user.email_verified and user.has_usable_password() and
               user.reset_delivery_id == delivery.pk and
-              default_token_generator.check_token(user, delivery.secret)))
+              default_token_generator.check_token(user, delivery.secret) or
+              delivery.kind == AuthEmailDelivery.Kind.PASSWORD_CHANGE and password_change and
+              password_change.expires_at == delivery.expires_at and
+              password_change.attempts < settings.EMAIL_VERIFICATION_MAX_ATTEMPTS and
+              check_password(delivery.secret, password_change.code_hash)))
     if not valid:
         delivery.delete()
         return "skipped"

@@ -127,6 +127,82 @@ class AuthTests(APITestCase):
         self.assertEqual(self.post("reset-password", data).status_code, 200)
         self.assertEqual(client.get(self.base + "session/").status_code, 401)
 
+    def test_client_can_update_allowed_profile_fields_only(self):
+        user = self.verified_user()
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+        invalid = client.patch(self.base + "profile/", {"workplace": "Example Company"}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("workplace", invalid.data)
+
+        response = client.patch(self.base + "profile/", {
+            "phone": "0712345678",
+            "category": "employee",
+            "educational_establishment": "",
+            "workplace": "Example Company",
+            "subscription_card_serial_number": " 00001234 ",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        user.refresh_from_db()
+        self.assertEqual(user.phone, "+212712345678")
+        self.assertEqual(user.category, CustomUser.Category.EMPLOYEE)
+        self.assertEqual(user.educational_establishment, "")
+        self.assertEqual(user.workplace, "Example Company")
+        self.assertEqual(user.subscription_card_serial_number, "00001234")
+        self.assertEqual(response.data["subscription_card_serial_number"], "00001234")
+
+        forbidden = client.patch(self.base + "profile/", {"first_name": "Changed"}, format="json")
+        self.assertEqual(forbidden.status_code, 400)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, "Sara")
+
+    def test_profile_endpoints_require_a_client_session(self):
+        user = self.verified_user()
+        self.assertEqual(self.client.patch(
+            self.base + "profile/", {"phone": "0712345678"}, format="json",
+        ).status_code, 401)
+
+        user.role = CustomUser.Role.SUPERVISOR
+        user.category = None
+        user.save(update_fields=["role", "category"])
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        self.assertEqual(client.patch(
+            self.base + "profile/", {"phone": "0712345678"}, format="json",
+        ).status_code, 403)
+        self.assertEqual(client.post(self.base + "change-password/", {
+            "current_password": self.password,
+            "new_password": self.new_password,
+            "confirm_new_password": self.new_password,
+        }, format="json").status_code, 403)
+
+    def test_client_password_change_checks_current_password_and_revokes_sessions(self):
+        self.verified_user()
+        access = self.login().data["access"]
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+        invalid = client.post(self.base + "change-password/", {
+            "current_password": "wrong-password",
+            "new_password": self.new_password,
+            "confirm_new_password": self.new_password,
+        }, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(client.get(self.base + "session/").status_code, 200)
+
+        response = client.post(self.base + "change-password/", {
+            "current_password": self.password,
+            "new_password": self.new_password,
+            "confirm_new_password": self.new_password,
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(client.get(self.base + "session/").status_code, 401)
+        self.assertEqual(self.login(password=self.new_password).status_code, 200)
+        self.assertEqual(self.login(password=self.password).status_code, 401)
+
     def test_expired_session_token_is_rejected(self):
         self.verified_user()
         access = self.login().data["access"]

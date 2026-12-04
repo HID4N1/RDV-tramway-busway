@@ -1,0 +1,76 @@
+.page { width: min(100%, 1120px); margin: 0 auto; padding-bottom: 24px; color: #252525; }
+.header { padding: 8px 0 24px; border-bottom: 1px solid #eee8e2; }
+.eyebrow { margin: 0 0 8px; color: #9b4d00; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.header h1 { margin: 0; color: #26211d; font-size: clamp(26px, 4vw, 34px); line-height: 1.2; }
+.intro { margin: 10px 0 0; color: #6b625b; font-size: 15px; line-height: 1.6; }
+.identity { display: flex; align-items: center; gap: 16px; margin-top: 26px; padding: 20px 22px; border: 1px solid #f0dfcf; border-radius: 13px; background: linear-gradient(105deg, #fff8f1, #fff); }
+.avatar { display: grid; width: 58px; height: 58px; flex: none; place-items: center; border: 1px solid #f1d7bc; border-radius: 50%; background: #fff0df; color: #974900; font-size: 18px; font-weight: 700; }
+.identityText { min-width: 0; }
+.identityText h2 { margin: 0; color: #29231f; font-size: 18px; overflow-wrap: anywhere; }
+.identityText p { margin: 5px 0 0; color: #746b64; font-size: 14px; overflow-wrap: anywhere; }
+.role { margin-left: auto; padding: 6px 11px; border: 1px solid #f0ddc8; border-radius: 999px; background: #fff; color: #914800; font-size: 12px; font-weight: 700; }
+.sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+.infoCard { min-width: 0; padding: 22px; border: 1px solid #e9e5e1; border-radius: 13px; background: #fff; box-shadow: 0 3px 12px rgb(54 39 27 / 3%); }
+.sectionHeading { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid #eee8e2; }
+.sectionIcon { display: grid; width: 42px; height: 42px; flex: none; place-items: center; border-radius: 12px; background: #fff3e7; color: #a95000; }
+.sectionIcon svg { width: 21px; height: 21px; }
+.sectionHeading h2 { margin: 0; color: #29231f; font-size: 16px; }
+.sectionHeading p { margin: 4px 0 0; color: #746b64; font-size: 12px; }
+.details { margin: 0; }
+.detail { display: grid; grid-template-columns: minmax(110px, .75fr) minmax(0, 1.25fr); gap: 12px; padding: 13px 0; border-bottom: 1px solid #f1eeeb; }
+.detail:last-child { border-bottom: 0; }
+.detail dt { color: #746b64; font-size: 13px; }
+.detail dd { margin: 0; color: #29231f; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.subscriptionLink { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; color: #914800; font-size: 13px; font-weight: 700; text-decoration: none; }
+.subscriptionLink:hover { text-decoration: underline; }
+.subscriptionLink:focus-visible { outline: 3px solid #e8a45c; outline-offset: 3px; border-radius: 2px; }
+.formFields { display: grid; gap: 14px; margin-top: 18px; }
+.passwordCard { margin-top: 20px; padding: 22px; border: 1px solid #e9e5e1; border-radius: 13px; background: #fff; box-shadow: 0 3px 12px rgb(54 39 27 / 3%); }
+.passwordFields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.field { display: grid; min-width: 0; gap: 7px; color: #4c433c; font-size: 13px; font-weight: 600; }
+.field input, .field select { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #dcd5ce; border-radius: 7px; outline: none; background: #fff; color: #29231f; font: inherit; font-size: 14px; font-weight: 400; }
+.field input:focus, .field select:focus { border-color: #b85d00; box-shadow: 0 0 0 3px rgb(184 93 0 / 14%); }
+.field input:disabled, .field select:disabled { background: #f7f5f3; color: #746b64; }
+.optional { color: #82786f; font-size: 12px; font-weight: 400; }
+.formActions { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; }
+.secondaryLink { color: #914800; font-size: 13px; font-weight: 700; text-decoration: none; }
+.secondaryLink:hover { text-decoration: underline; }
+.secondaryLink:focus-visible, .submitButton:focus-visible { outline: 3px solid #e8a45c; outline-offset: 3px; }
+.submitButton { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; padding: 0 16px; border: 1px solid #a95000; border-radius: 7px; background: #b85d00; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .15s ease; }
+.submitButton:hover:not(:disabled) { background: #9f4f00; }
+.submitButton:disabled { border-color: #bd997b; background: #bd997b; cursor: wait; }
+.passwordHint { margin: 0; color: #746b64; font-size: 12px; line-height: 1.5; }
+.formError, .formSuccess { margin: 14px 0 0; padding: 11px 13px; border-radius: 7px; font-size: 13px; line-height: 1.5; }
+.formError { border: 1px solid #f1c8c8; background: #fff5f5; color: #982c2c; }
+.formSuccess { border: 1px solid #cce4d2; background: #f2faf4; color: #28643a; }
+.rulesCard { margin-top: 20px; padding: 22px; border: 1px solid #e9e5e1; border-radius: 13px; background: #fff; }
+.rulesHeading { display: flex; align-items: center; gap: 12px; }
+.rulesIcon { display: grid; width: 42px; height: 42px; flex: none; place-items: center; border-radius: 12px; background: #eef7f0; color: #38764c; }
+.rulesIcon svg { width: 22px; height: 22px; }
+.rulesHeading h2 { margin: 0; color: #29231f; font-size: 16px; }
+.rulesHeading p { margin: 4px 0 0; color: #746b64; font-size: 13px; line-height: 1.5; }
+.rulesList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0 0; padding: 0; list-style: none; }
+.rulesList li { display: flex; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid #f0eeeb; border-radius: 9px; background: #fcfbfa; color: #625a53; font-size: 13px; line-height: 1.55; }
+.rulesList strong { color: #332c27; }
+.ruleCheck { width: 8px; height: 8px; flex: none; margin: 6px 6px 0; border-radius: 50%; background: #bf6b1a; }
+.readOnlyNote { margin: 18px 0 0; color: #746b64; font-size: 13px; line-height: 1.6; }
+.message { margin-top: 26px; padding: 18px 20px; border: 1px solid #e9e5e1; border-radius: 10px; background: #faf8f6; color: #5e554e; font-size: 14px; line-height: 1.6; }
+
+@media (max-width: 760px) {
+  .sections { grid-template-columns: 1fr; gap: 14px; }
+  .rulesList { grid-template-columns: 1fr; }
+  .passwordFields { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .identity { gap: 12px; padding: 16px; }
+  .avatar { width: 48px; height: 48px; font-size: 16px; }
+  .identityText h2 { font-size: 16px; }
+  .identityText p { font-size: 12px; }
+  .role { padding: 5px 8px; font-size: 11px; }
+  .infoCard, .passwordCard { padding: 18px 16px; }
+  .rulesCard { padding: 18px 16px; }
+  .detail { grid-template-columns: 1fr; gap: 5px; }
+  .formActions { align-items: stretch; flex-direction: column; }
+  .submitButton { width: 100%; }
+}

@@ -17,7 +17,18 @@ const endpoints = {
 
 export type AuthError = { detail: string; fields: Record<string, string[]> };
 export type AuthResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: AuthError };
-export type User = { id: string; first_name: string; last_name: string; email: string; role: string };
+export type User = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: string;
+  phone?: string;
+  category?: "student" | "employee" | null;
+  educational_establishment?: string;
+  workplace?: string;
+  subscription_card_serial_number?: string | null;
+};
 export type RegisterInput = { first_name: string; last_name: string; email: string; phone: string; category: "student" | "employee"; password: string; educational_establishment?: string; workplace?: string; subscription_card_serial_number?: string };
 export type LoginInput = { identifier: string; password: string };
 export type LoginData = { access: string; user: User };

@@ -15,7 +15,22 @@ export function safeUser(value: unknown): User | null {
   if (!value || typeof value !== "object") return null;
   const user = value as Record<string, unknown>;
   if (!["id", "first_name", "last_name", "email", "role"].every((field) => typeof user[field] === "string" || (field === "id" && typeof user[field] === "number"))) return null;
-  return { id: String(user.id), first_name: String(user.first_name), last_name: String(user.last_name), email: String(user.email), role: String(user.role) };
+  const profile: Pick<User, "phone" | "category" | "educational_establishment" | "workplace" | "subscription_card_serial_number"> = {};
+  if (typeof user.phone === "string") profile.phone = user.phone;
+  if (user.category === "student" || user.category === "employee" || user.category === null) profile.category = user.category;
+  if (typeof user.educational_establishment === "string") profile.educational_establishment = user.educational_establishment;
+  if (typeof user.workplace === "string") profile.workplace = user.workplace;
+  if (typeof user.subscription_card_serial_number === "string" || user.subscription_card_serial_number === null) {
+    profile.subscription_card_serial_number = user.subscription_card_serial_number;
+  }
+  return {
+    id: String(user.id),
+    first_name: String(user.first_name),
+    last_name: String(user.last_name),
+    email: String(user.email),
+    role: String(user.role),
+    ...profile,
+  };
 }
 
 export function tokenExpiry(access: string): number | null {

@@ -140,10 +140,11 @@ class AuthEmailDelivery(models.Model):
     class Kind(models.TextChoices):
         VERIFY = "verify", "Verification"
         RESET = "reset", "Password reset"
+        PASSWORD_CHANGE = "password_change", "Password change verification"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
-    kind = models.CharField(max_length=6, choices=Kind.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
     secret = models.TextField()  # short-lived code or reset token; remove after processing
     recipient = models.EmailField()
     subject = models.CharField(max_length=200)
@@ -153,6 +154,16 @@ class AuthEmailDelivery(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     next_attempt_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PasswordChangeChallenge(models.Model):
+    user = models.OneToOneField(
+        CustomUser, on_delete=models.CASCADE, related_name="password_change_challenge",
+    )
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField()
 
 
 class Agent(CustomUser):

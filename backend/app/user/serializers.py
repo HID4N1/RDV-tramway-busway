@@ -119,6 +119,72 @@ class ResetPasswordSerializer(serializers.Serializer):
         return value
 
 
+class ClientProfileUpdateSerializer(serializers.ModelSerializer):
+    phone = serializers.CharField(max_length=64, required=False)
+    category = CategoryField(required=False)
+    educational_establishment = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    workplace = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    subscription_card_serial_number = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, allow_null=True,
+    )
+
+    class Meta:
+        model = CustomUser
+        fields = ("phone", "category", "educational_establishment", "workplace",
+                  "subscription_card_serial_number")
+
+    def validate_phone(self, value):
+        try:
+            value = normalize_phone(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+        matches = CustomUser.objects.filter(phone=value).exclude(pk=self.instance.pk)
+        if matches.exists():
+            raise serializers.ValidationError("An account with this phone already exists.")
+        return value
+
+    def validate_subscription_card_serial_number(self, value):
+        value = (value or "").strip() or None
+        if value and CustomUser.objects.filter(
+            subscription_card_serial_number=value,
+        ).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError("An account with this card serial number already exists.")
+        return value
+
+    def validate(self, attrs):
+        errors = CustomUser.profile_errors(
+            attrs.get("category", self.instance.category),
+            attrs.get("educational_establishment", self.instance.educational_establishment),
+            attrs.get("workplace", self.instance.workplace),
+        )
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+
+class ClientPasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+    confirm_new_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        user = self.context["user"]
+        errors = {}
+        if not user.check_password(attrs["current_password"]):
+            errors["current_password"] = ["The current password is incorrect."]
+        if attrs["new_password"] != attrs["confirm_new_password"]:
+            errors["confirm_new_password"] = ["The new passwords do not match."]
+        if user.check_password(attrs["new_password"]):
+            errors["new_password"] = ["The new password must be different from the current password."]
+        try:
+            validate_password(attrs["new_password"], user)
+        except DjangoValidationError as exc:
+            errors["new_password"] = exc.messages
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+
 class AgentLocationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Location

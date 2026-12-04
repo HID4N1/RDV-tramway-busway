@@ -143,10 +143,18 @@ and omitted, null, or blank values are stored as NULL. Supplied serials are uniq
 First name, last name, email, phone, password, and category are required at registration.
 Passwords are validated by Django, hashed, and never returned.
 
-First name, last name, and email are fixed after registration from the client's side.
-Future profile editing is limited to phone, category, the applicable organization,
-and the card serial; only the account owner or an admin may change that serial.
-No profile-edit endpoint is included.
+Clients can retrieve their profile with `GET /api/v1/auth/profile/` and update it
+with `PATCH /api/v1/auth/profile/`. The endpoint accepts only `phone`, `category`,
+the applicable `educational_establishment` or `workplace`, and
+`subscription_card_serial_number`. First name, last name, and email remain fixed
+from the client's side. Phone numbers are normalized and must be unique; a card
+serial remains optional, unique, trimmed, and preserves leading zeros.
+
+Clients can change their password with `POST /api/v1/auth/change-password/` by
+providing `current_password`, `new_password`, and `confirm_new_password`. The
+current password is checked and Django's configured password validators apply.
+A successful change revokes all active sessions, so the client must sign in
+again with the new password.
 Public registration never grants staff or superuser privileges. A pending account
 has `email_verified=false`; login requires both a verified email and `is_active=true`.
 Public registration always assigns application role `client`, regardless of any

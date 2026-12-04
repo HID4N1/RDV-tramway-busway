@@ -1,0 +1,81 @@
+.dashboard { width: min(100%, 1160px); margin: 0 auto; padding-bottom: 28px; color: #252525; }
+.hero { position: relative; display: flex; min-height: 300px; align-items: center; justify-content: space-between; gap: 24px; overflow: hidden; padding: 42px 48px; border: 1px solid #a64e00; border-radius: 20px; background: linear-gradient(112deg, #8f3f00 0%, #b85d00 58%, #d17a20 100%); color: #fff; box-shadow: 0 16px 38px rgb(117 58 7 / 16%); }
+.hero::after { position: absolute; top: -110px; right: 12%; width: 320px; height: 320px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 50%; content: ""; pointer-events: none; }
+.heroText { position: relative; z-index: 1; max-width: 590px; }
+.eyebrow, .sectionEyebrow, .noticeEyebrow { margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.eyebrow { display: flex; align-items: center; gap: 9px; color: rgb(255 255 255 / 82%); }
+.eyebrowDot { width: 7px; height: 7px; border-radius: 50%; background: #ffe2bd; box-shadow: 0 0 0 4px rgb(255 255 255 / 13%); }
+.hero h1 { max-width: 620px; margin: 0; color: #fff; font-size: clamp(30px, 4.2vw, 46px); font-weight: 700; letter-spacing: -.035em; line-height: 1.12; }
+.intro { max-width: 510px; margin: 16px 0 24px; color: rgb(255 255 255 / 86%); font-size: 15px; line-height: 1.65; }
+.primaryAction { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 14px; padding: 0 20px; border: 1px solid #fff; border-radius: 8px; background: #fff; color: #934500; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 12px rgb(63 31 4 / 12%); transition: transform .18s ease, box-shadow .18s ease, background .18s ease; }
+.primaryAction:hover { transform: translateY(-2px); background: #fff8f1; box-shadow: 0 8px 20px rgb(63 31 4 / 18%); }
+.primaryAction > span { font-size: 18px; transition: transform .18s ease; }
+.primaryAction:hover > span { transform: translateX(3px); }
+.heroArt { position: relative; z-index: 1; display: grid; width: min(34%, 280px); min-width: 200px; place-items: center; color: #ffe3c3; }
+.heroArt svg { display: block; width: 100%; max-height: 220px; overflow: visible; }
+.primaryAction:focus-visible, .textLink:focus-visible, .shortcut:focus-visible, .noticeLink:focus-visible { outline: 3px solid #f0a34f; outline-offset: 4px; }
+.section { margin-top: 42px; }
+.sectionHeading { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+.sectionEyebrow { margin-bottom: 7px; color: #9b4d00; }
+.sectionHeading h2 { margin: 0; color: #28231f; font-size: clamp(20px, 2.4vw, 25px); letter-spacing: -.02em; }
+.sectionDescription { margin: 7px 0 0; color: #756d66; font-size: 14px; }
+.textLink { display: inline-flex; flex: none; align-items: center; gap: 8px; padding-bottom: 2px; color: #914800; font-size: 13px; font-weight: 700; text-decoration: none; }
+.textLink span { transition: transform .18s ease; }
+.textLink:hover { color: #6e3500; }
+.textLink:hover span { transform: translateX(3px); }
+.shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.shortcut { position: relative; display: flex; min-height: 118px; align-items: center; gap: 17px; padding: 22px; border: 1px solid #e9e5e1; border-radius: 13px; background: #fff; color: inherit; text-decoration: none; box-shadow: 0 3px 12px rgb(54 39 27 / 3%); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.shortcut:hover { transform: translateY(-3px); border-color: #dfb58f; box-shadow: 0 12px 24px rgb(65 41 21 / 8%); }
+.icon { display: grid; width: 50px; height: 50px; flex: none; place-items: center; border: 1px solid #f5dfc9; border-radius: 14px; background: linear-gradient(145deg, #fff8f1, #ffeedc); color: #a95000; }
+.icon svg { width: 23px; height: 23px; }
+.shortcutText { display: grid; gap: 6px; min-width: 0; }
+.shortcutTitle { color: #29231f; font-size: 15px; font-weight: 700; }
+.description { max-width: 320px; color: #746b64; font-size: 13px; line-height: 1.5; }
+.arrow { display: grid; width: 30px; height: 30px; flex: none; place-items: center; margin-left: auto; align-self: center; border-radius: 50%; background: #faf5ef; color: #9b4d00; font-size: 17px; transition: background .18s ease, transform .18s ease; }
+.shortcut:hover .arrow { transform: translate(2px, -2px); background: #fff0df; }
+.notice { display: flex; align-items: center; gap: 16px; margin-top: 28px; padding: 20px 22px; border: 1px solid #f0dfcf; border-radius: 13px; background: linear-gradient(100deg, #fffaf5, #fff); }
+.noticeIcon { display: grid; width: 42px; height: 42px; flex: none; place-items: center; border: 1px solid #f0ddc8; border-radius: 12px; background: #fff2e4; color: #9b4d00; }
+.noticeIcon svg { width: 22px; height: 22px; }
+.noticeText { min-width: 0; }
+.noticeEyebrow { margin-bottom: 5px; color: #9b4d00; font-size: 10px; }
+.notice h2 { margin: 0; color: #332c27; font-size: 15px; }
+.notice p:last-child { margin: 5px 0 0; color: #746b64; font-size: 13px; line-height: 1.5; }
+.noticeLink { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: auto; color: #914800; font-size: 13px; font-weight: 700; text-decoration: none; }
+.noticeLink:hover { text-decoration: underline; }
+
+@media (max-width: 900px) {
+  .hero { min-height: 270px; padding: 34px; }
+  .heroArt { width: 30%; min-width: 170px; }
+  .section { margin-top: 34px; }
+}
+
+@media (max-width: 680px) {
+  .hero { min-height: 0; padding: 30px 24px; border-radius: 15px; }
+  .heroArt { position: absolute; right: -24px; bottom: -28px; width: 190px; min-width: 0; opacity: .38; }
+  .heroText { max-width: 100%; }
+  .hero h1 { font-size: clamp(29px, 8vw, 38px); }
+  .intro { max-width: 440px; font-size: 14px; }
+  .section { margin-top: 32px; }
+  .sectionHeading { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .shortcuts { grid-template-columns: 1fr; gap: 12px; }
+  .shortcut { min-height: 98px; padding: 17px; }
+  .notice { align-items: flex-start; flex-wrap: wrap; padding: 17px; }
+  .noticeLink { margin-left: 58px; }
+}
+
+@media (max-width: 420px) {
+  .dashboard { padding-bottom: 12px; }
+  .hero { padding: 26px 20px; }
+  .heroArt { right: -42px; bottom: -35px; width: 160px; opacity: .27; }
+  .primaryAction { width: 100%; }
+  .shortcut { gap: 12px; padding: 15px 13px; }
+  .icon { width: 42px; height: 42px; border-radius: 12px; }
+  .shortcutTitle { font-size: 14px; }
+  .description { font-size: 12px; }
+  .noticeLink { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryAction, .primaryAction > span, .textLink span, .shortcut, .arrow { transition: none; }
+  .primaryAction:hover, .shortcut:hover, .primaryAction:hover > span, .textLink:hover span, .shortcut:hover .arrow { transform: none; }
+}

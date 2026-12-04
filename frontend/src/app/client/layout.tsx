@@ -1,22 +1,17 @@
 export const instant = false;
-import { LogoutButton } from "@/components/logout-button";
+import { Suspense, type ReactNode } from "react";
+import { ClientSidebar } from "@/components/client-sidebar";
 import { requireRole } from "@/lib/require-role";
-import type { ReactNode } from "react";
-import Link from "next/link";
+import styles from "./layout.module.css";
 
 export default async function ClientLayout({ children }: { children: ReactNode }) {
   await requireRole("client");
   return (
-    <div>
-      <nav aria-label="Navigation client">
-        <ul>
-          <li><Link href="/client">Tableau de bord</Link></li>
-          <li><Link href="/client/reservations">Réservations</Link></li>
-          <li><Link href="/client/notifications">Notifications</Link></li>
-        </ul>
-        <LogoutButton />
-      </nav>
-      {children}
+    <div className={styles.layout}>
+      <aside className={styles.sidebar}>
+        <Suspense fallback={null}><ClientSidebar /></Suspense>
+      </aside>
+      <div className={styles.content}>{children}</div>
     </div>
   );
 }

@@ -1,0 +1,34 @@
+.shell { display: flex; flex-direction: column; height: 100%; color: #fff; font-size: 13px; }
+.header { display: contents; }
+.brand { padding: 20px 16px 14px; font-size: 12px; font-weight: 700; letter-spacing: .025em; white-space: nowrap; }
+.menuButton { display: none; }
+.navigation { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { margin-bottom: 3px; }
+.link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 9px; border-radius: 5px; color: inherit; text-decoration: none; }
+.link:hover { background: rgb(117 47 0 / 20%); }
+.active, .active:hover { background: rgb(117 47 0 / 32%); color: #fff; font-weight: 600; }
+.icon { width: 16px; height: 16px; flex: none; }
+.account { flex: none; padding: 12px 16px 16px; border-top: 1px solid rgb(255 255 255 / 24%); }
+.name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.role { min-height: 17px; margin-top: 2px; color: #fff; font-size: 12px; }
+.logoutButton { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin-top: 10px; padding: 5px 9px; border: 1px solid #b83b3b; border-radius: 5px; background: #b83b3b; color: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.logoutButton:hover:not(:disabled) { background: #9f2d2d; border-color: #9f2d2d; }
+.logoutButton:active:not(:disabled) { background: #822424; border-color: #822424; }
+.logoutButton:disabled { background: #a94b4b; border-color: #a94b4b; color: #fff; cursor: wait; }
+.link:focus-visible, .logoutButton:focus-visible, .menuButton:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .shell { height: auto; }
+  .header { display: flex; align-items: center; justify-content: space-between; min-height: 58px; }
+  .brand { padding: 0 16px; }
+  .menuButton { display: grid; width: 42px; height: 42px; margin-right: 10px; padding: 10px; place-items: center; border: 1px solid rgb(255 255 255 / 35%); border-radius: 6px; background: transparent; color: #fff; cursor: pointer; }
+  .menuButton svg { width: 20px; height: 20px; }
+  .navigation, .account { display: none; }
+  .shell[data-open="true"] .navigation { display: block; overflow: visible; padding: 4px 8px 10px; }
+  .shell[data-open="true"] .list { display: flex; flex-direction: column; gap: 2px; }
+  .shell[data-open="true"] .list > li { margin: 0; }
+  .shell[data-open="true"] .link { min-height: 42px; }
+  .shell[data-open="true"] .account { display: block; padding: 12px 16px 16px; }
+  .shell[data-open="true"] .logoutButton { margin-top: 10px; }
+}
