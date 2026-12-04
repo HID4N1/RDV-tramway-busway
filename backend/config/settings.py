@@ -13,6 +13,9 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from datetime import timedelta
 from pathlib import Path
+from email.utils import parseaddr
+from django.core.exceptions import ImproperlyConfigured
+from django.core.validators import validate_email
 
 from dotenv import load_dotenv
 
@@ -43,6 +46,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'django_q',
     'app.user.apps.UserConfig',
 ]
 
@@ -143,15 +147,34 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").sp
 if not DEBUG and (not os.environ.get("DJANGO_ALLOWED_HOSTS") or "*" in ALLOWED_HOSTS):
     raise RuntimeError("Set explicit DJANGO_ALLOWED_HOSTS for production")
 
-EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend" if DEBUG else "")
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@rdvtramwaybusway.local" if DEBUG else "")
+EMAIL_BACKEND = "utility.resend_backend.EmailBackend"
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+DEFAULT_FROM_EMAIL = os.environ.get("EMAIL_FROM", "").strip()
+DEV_EMAIL_OVERRIDE = os.environ.get("DEV_EMAIL_OVERRIDE", "").strip()
 FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000" if DEBUG else "")
 
-if not DEBUG and (
-    not EMAIL_BACKEND or EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend"
-    or not DEFAULT_FROM_EMAIL or not FRONTEND_BASE_URL.startswith("https://")
-):
-    raise RuntimeError("Configure production email and HTTPS FRONTEND_BASE_URL")
+if not RESEND_API_KEY or not DEFAULT_FROM_EMAIL:
+    raise ImproperlyConfigured("Set RESEND_API_KEY and EMAIL_FROM in backend/.env or the environment")
+if DEBUG:
+    if DEV_EMAIL_OVERRIDE != "delivered@resend.dev":
+        raise ImproperlyConfigured("Development requires DEV_EMAIL_OVERRIDE=delivered@resend.dev")
+else:
+    if DEV_EMAIL_OVERRIDE:
+        raise ImproperlyConfigured("Production requires DEV_EMAIL_OVERRIDE to be empty")
+    if "onboarding@resend.dev" in DEFAULT_FROM_EMAIL.lower():
+        raise ImproperlyConfigured("Production EMAIL_FROM must use a verified sender domain")
+    if not FRONTEND_BASE_URL.startswith("https://"):
+        raise ImproperlyConfigured("Production requires HTTPS FRONTEND_BASE_URL")
+try:
+    validate_email(parseaddr(DEFAULT_FROM_EMAIL)[1])
+    if DEBUG:
+        validate_email(DEV_EMAIL_OVERRIDE)
+except Exception as exc:
+    raise ImproperlyConfigured("Invalid email configuration") from exc
+
+ANYMAIL = {"RESEND_API_KEY": RESEND_API_KEY, "REQUESTS_TIMEOUT": 8}
+Q_CLUSTER = {"name": "auth-email", "workers": 1, "timeout": 20, "retry": 30,
+             "orm": "default", "ack_failures": True, "save_limit": -1}
 
 
 EMAIL_VERIFICATION_TIMEOUT = 600

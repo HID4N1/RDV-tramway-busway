@@ -20,7 +20,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase, APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
-from .models import CustomUser
+from .models import AuthEmailDelivery, CustomUser
 
 
 @override_settings(
@@ -33,6 +33,14 @@ class AuthTests(APITestCase):
     base = "/api/v1/auth/"
 
     def setUp(self):
+        # Run committed callbacks and the worker inline only in these legacy flow tests.
+        from utility.email import deliver_auth_email
+        self.commit_patch = patch("app.user.views.transaction.on_commit", side_effect=lambda callback: callback())
+        self.queue_patch = patch("app.user.views.enqueue_auth_email", side_effect=deliver_auth_email)
+        self.commit_patch.start()
+        self.queue_patch.start()
+        self.addCleanup(self.commit_patch.stop)
+        self.addCleanup(self.queue_patch.stop)
         cache.clear()
         self.payload = {
             "first_name": "Sara",
@@ -132,9 +140,10 @@ class AuthTests(APITestCase):
             self.assertEqual(client.get(self.base + "session/").status_code, 401)
 
     def test_registration_mail_failure_is_recoverable(self):
-        with patch("app.user.views.send_mail", side_effect=RuntimeError("mail down")):
+        from utility.email import EmailDeliveryError
+        with patch("utility.email.send_auth_email", side_effect=EmailDeliveryError("permanent")):
             response = self.post("register", self.payload)
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 201)
         user = CustomUser.objects.get()
         self.assertFalse(user.email_verified)
         user.verification_sent_at = timezone.now() - timedelta(seconds=60)
@@ -260,12 +269,12 @@ class AuthTests(APITestCase):
         user.verification_sent_at = timezone.now() - timedelta(seconds=60)
         user.save(update_fields=["verification_sent_at"])
         old_hash = user.verification_code_hash
-        with patch("app.user.views.send_mail", side_effect=RuntimeError("mail down")):
+        with patch("app.user.views.enqueue_auth_email", side_effect=RuntimeError("queue down")):
             failed = self.post("register", {"email": user.email, "action": "resend"})
-        self.assertEqual(failed.status_code, 503)
+        self.assertEqual(failed.status_code, 200)
         user.refresh_from_db()
-        self.assertEqual(user.verification_code_hash, old_hash)
-        self.assertEqual(user.verification_sent_at < timezone.now() - timedelta(seconds=59), True)
+        self.assertNotEqual(user.verification_code_hash, old_hash)
+        self.assertEqual(AuthEmailDelivery.objects.count(), 0)
         user.is_active = False
         user.save(update_fields=["is_active"])
         inactive = self.post("register", {"email": user.email, "action": "resend"})
@@ -579,7 +588,7 @@ class CategoryMigrationTests(TransactionTestCase):
         executor.migrate(self.migrate_to)
         model = executor.loader.project_state(self.migrate_to).apps.get_model("user", "CustomUser")
         model.objects.filter(is_staff=True, is_superuser=False, category__isnull=True).update(category=1)
-        MigrationExecutor(connection).migrate([("user", "0003_remove_customuser_user_valid_category_and_more")])
+        MigrationExecutor(connection).migrate([("user", "0005_customuser_reset_delivery_id_authemaildelivery")])
 
     def create_old_user(self, category, index, **extra):
         return self.old_user.objects.create(
@@ -675,7 +684,7 @@ class ConcurrentResendTests(TransactionTestCase):
         results = []
 
         def slow_mail(*args, **kwargs):
-            sent.append(args[1])
+            sent.append(args[0])
             sending.set()
             release.wait(timeout=5)
             return 1
@@ -689,7 +698,7 @@ class ConcurrentResendTests(TransactionTestCase):
             finally:
                 release.set()
 
-        with patch("app.user.views.send_mail", side_effect=slow_mail):
+        with patch("app.user.views.enqueue_auth_email", side_effect=slow_mail):
             worker = threading.Thread(target=request)
             worker.start()
             self.assertTrue(sending.wait(timeout=5))

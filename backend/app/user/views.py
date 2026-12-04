@@ -1,4 +1,6 @@
 import secrets
+import logging
+import uuid
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from urllib.parse import urlencode
 
@@ -6,7 +8,6 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -21,7 +22,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken
 
 from utility.identifiers import normalize_email, normalize_phone
-from .models import AuthSession, CustomUser
+from utility.email import enqueue_auth_email, render_auth_email
+from .models import AuthEmailDelivery, AuthSession, CustomUser
 from .serializers import (
     ClientProfileSerializer, EmailSerializer, LoginSerializer, RegisterSerializer,
     ResetPasswordSerializer, VerifySerializer,
@@ -40,16 +42,29 @@ class AuthView(APIView):
         return response
 
 
+logger = logging.getLogger(__name__)
+
+
+def queue_delivery(user, kind, secret, expires_at, context, delivery_id=None):
+    subject, text_body, html_body = render_auth_email(kind, context)
+    delivery = AuthEmailDelivery.objects.create(
+        id=delivery_id or uuid.uuid4(), user=user, kind=kind, secret=secret,
+        recipient=user.email, expires_at=expires_at, next_attempt_at=timezone.now(),
+        subject=subject, text_body=text_body, html_body=html_body,
+    )
+    outcome = {"enqueue_failed": False}
+    def enqueue():
+        try:
+            enqueue_auth_email(delivery.pk)
+        except Exception:
+            outcome["enqueue_failed"] = True
+            logger.error("Could not enqueue auth email delivery %s", delivery.pk)
+            AuthEmailDelivery.objects.filter(pk=delivery.pk).delete()
+    transaction.on_commit(enqueue)
+    return outcome
+
+
 class RegisterView(AuthView):
-    @staticmethod
-    def send_code(user, code):
-        send_mail(
-            "Verify your RDVTRAMWAYBUSWAY account",
-            f"Your verification code is {code}. It expires in "
-            f"{settings.EMAIL_VERIFICATION_TIMEOUT // 60} minutes.",
-            settings.DEFAULT_FROM_EMAIL,
-            [user.email],
-        )
 
     def post(self, request):
         if not isinstance(request.data, dict):
@@ -76,15 +91,16 @@ class RegisterView(AuthView):
                     ),
                     verification_sent_at=now,
                 )
+                outcome = queue_delivery(user, AuthEmailDelivery.Kind.VERIFY, code,
+                               user.verification_expires_at,
+                               {"code": code, "minutes": settings.EMAIL_VERIFICATION_TIMEOUT // 60})
         except IntegrityError:
             return Response(
                 {"detail": "An account with this email, phone, or card serial number already exists."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        try:
-            self.send_code(user, code)
-        except Exception:
-            return Response({"detail": "Account created, but verification email could not be sent. Try resending after 60 seconds."}, status=503)
+        if outcome["enqueue_failed"]:
+            return Response({"detail": "Account created, but verification email could not be queued. Try resending after 60 seconds."}, status=503)
         return Response(
             {"detail": "Account created. Check your email for a verification code."},
             status=status.HTTP_201_CREATED,
@@ -120,12 +136,15 @@ class RegisterView(AuthView):
                 )
                 if claimed:
                     user = CustomUser.objects.get(email=serializer.validated_data["email"])
-                    self.send_code(user, code)
+                    queue_delivery(user, AuthEmailDelivery.Kind.VERIFY, code,
+                                   user.verification_expires_at,
+                                   {"code": code, "minutes": settings.EMAIL_VERIFICATION_TIMEOUT // 60})
         except OperationalError:
             # A competing SQLite writer may hold the lock; no code was sent by this request.
             return Response(generic)
         except Exception:
-            return Response({"detail": "Verification email could not be sent. Try again."}, status=503)
+            logger.error("Could not queue verification email")
+            return Response(generic)
         return Response(generic)
 
     def verify(self, request):
@@ -205,17 +224,23 @@ class ForgotPasswordView(AuthView):
             email=serializer.validated_data["email"], is_active=True, email_verified=True
         ).first()
         if user and user.has_usable_password():
+            delivery_id = uuid.uuid4()
+            token = default_token_generator.make_token(user)
             query = urlencode({
                 "uid": urlsafe_base64_encode(force_bytes(user.pk)),
-                "token": default_token_generator.make_token(user),
+                "token": token,
             })
             link = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/reset-password?{query}"
-            send_mail(
-                "Reset your RDVTRAMWAYBUSWAY password",
-                f"Reset your password using this link: {link}\nThis link expires in 10 minutes.",
-                settings.DEFAULT_FROM_EMAIL,
-                [user.email],
-            )
+            try:
+                with transaction.atomic():
+                    user.reset_delivery_id = delivery_id
+                    user.save(update_fields=["reset_delivery_id"])
+                    queue_delivery(user, AuthEmailDelivery.Kind.RESET, token,
+                                   timezone.now() + timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT),
+                                   {"link": link, "minutes": settings.PASSWORD_RESET_TIMEOUT // 60},
+                                   delivery_id=delivery_id)
+            except Exception:
+                logger.error("Could not queue password reset email")
         return Response({"detail": "If the account is eligible, a password-reset email has been sent."})
 
 

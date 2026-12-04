@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import models
+import uuid
 
 from utility.identifiers import normalize_email, normalize_phone
 from .managers import CustomUserManager
@@ -37,6 +38,7 @@ class CustomUser(AbstractUser):
     verification_expires_at = models.DateTimeField(null=True, blank=True)
     verification_attempts = models.PositiveSmallIntegerField(default=0)
     verification_sent_at = models.DateTimeField(null=True, blank=True)
+    reset_delivery_id = models.UUIDField(null=True, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["first_name", "last_name", "phone"]
@@ -94,3 +96,22 @@ class AuthSession(models.Model):
     jti = models.CharField(max_length=64, primary_key=True)
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name="auth_sessions")
     expires_at = models.DateTimeField(db_index=True)
+
+
+class AuthEmailDelivery(models.Model):
+    class Kind(models.TextChoices):
+        VERIFY = "verify", "Verification"
+        RESET = "reset", "Password reset"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=6, choices=Kind.choices)
+    secret = models.TextField()  # short-lived code or reset token; remove after processing
+    recipient = models.EmailField()
+    subject = models.CharField(max_length=200)
+    text_body = models.TextField()
+    html_body = models.TextField()
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)

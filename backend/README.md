@@ -14,7 +14,13 @@ uv run python manage.py migrate
 uv run python manage.py runserver
 ```
 
-SQLite uses `backend/db.sqlite3`. Local emails, including verification codes and reset links, appear in the server console. They never appear in API responses.
+SQLite uses `backend/db.sqlite3`. Auth emails are queued after the database transaction commits. Run the email worker in a separate terminal:
+
+```sh
+uv run python manage.py qcluster
+```
+
+Development routes all application emails to Resend's `delivered@resend.dev` test inbox. Codes and reset links never appear in API responses. Automated tests never call Resend.
 
 Configuration environment variables:
 
@@ -24,16 +30,23 @@ Configuration environment variables:
 | `DJANGO_SECRET_KEY` | Required in `.env` or the process environment |
 | `DEBUG` | `true` in the local `.env.example` |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` |
-| `DJANGO_EMAIL_BACKEND` | Console backend only when debug is enabled |
-| `DEFAULT_FROM_EMAIL` | Local sender only when debug is enabled |
+| `RESEND_API_KEY` | Required server-side Resend API key |
+| `EMAIL_FROM` | Sender mapped to Django's `DEFAULT_FROM_EMAIL` |
+| `DEV_EMAIL_OVERRIDE` | Must be `delivered@resend.dev` when `DEBUG=true`; empty in production |
 
 Production requires a private key of at least 50 characters, explicit hosts,
-an email backend and sender, and an HTTPS `FRONTEND_BASE_URL`. Configure the
+a sender on a domain verified in Resend, and an HTTPS `FRONTEND_BASE_URL`. Configure the
 deployment environment with those values. Values in `backend/.env` take precedence
 over process environment variables when the file exists. The tracked `.env.prod`
 is a template and is not loaded automatically. Keep actual production secrets in
 an untracked `.env` or the deployment environment. Configure the
-chosen mail provider's credentials through its server-side settings. Configure
+Resend API key through server-side settings. `onboarding@resend.dev` is for
+development only. Django Q2 uses the existing database as its persistent broker;
+run `qcluster` alongside the API. The queue carries delivery IDs. Short-lived
+delivery records hold fixed email payloads and are removed when accepted,
+skipped, or exhausted. Resend idempotency keys expire after 24 hours; the
+10-minute auth challenge bounds retries. API success responses indicate that
+a send was requested, not confirmed delivery. Configure
 TLS termination, trusted proxy headers, HTTPS redirects, and HSTS after the
 deployment topology and domains are decided. The default in-process throttle
 cache is not shared across workers; use a shared cache and configure the trusted
