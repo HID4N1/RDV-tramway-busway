@@ -1,5 +1,5 @@
 export type Location = { id: number; name: string; address: string; description: string; is_active: boolean };
-export type MeetingPoint = { id: number; location: number; name: string; address: string; latitude: number; longitude: number; description: string; is_active: boolean };
+export type MeetingPoint = { id: number; location: number; location_name: string; name: string; address: string; latitude: number; longitude: number; description: string; is_active: boolean };
 export type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 export type Fields = Record<string, string[]>;
 

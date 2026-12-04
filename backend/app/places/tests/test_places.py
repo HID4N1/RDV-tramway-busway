@@ -136,6 +136,14 @@ class APITests(APITestCase):
         self.assertEqual(self.client.patch(f"{self.locations}{self.location.pk}/activation/", {"is_active": "maybe"}, format="json").status_code, 400)
         self.assertEqual(self.client.post(self.locations, {"name": "A", "address": "B", "role": "admin"}, format="json").status_code, 400)
 
+    def test_cannot_create_meeting_point_at_inactive_location(self):
+        self.as_user(self.admin_user)
+        inactive = Location.objects.create(name="Closed", address="Closed road", is_active=False)
+        response = self.client.post(self.points, {"location": inactive.pk, "name": "Gate", "address": "Road",
+                                                  "latitude": 0, "longitude": 0}, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("location", response.data)
+
     def test_visibility_and_parent_deactivation(self):
         inactive_location = Location.objects.create(name="Closed", address="Hidden road", is_active=False)
         inactive_parent_point = MeetingPoint.objects.create(location=inactive_location, name="Hidden gate",
