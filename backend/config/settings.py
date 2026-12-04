@@ -14,8 +14,11 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env", override=True)
 
 
 # Quick-start development settings - unsuitable for production
@@ -108,7 +111,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Africa/Casablanca'
 
 USE_I18N = True
 
@@ -118,6 +121,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
+# static and media file
 STATIC_URL = 'static/'
 
 # Default primary key field type
@@ -128,10 +132,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = "user.CustomUser"
 
 if not SECRET_KEY:
-    if DEBUG:
-        SECRET_KEY = "django-development-only-key-do-not-use-in-production"
-    else:
-        raise RuntimeError("DJANGO_SECRET_KEY is required when DJANGO_DEBUG is false")
+    raise RuntimeError("DJANGO_SECRET_KEY is required in backend/.env or the environment")
 if not DEBUG and len(SECRET_KEY) < 50:
     raise RuntimeError("DJANGO_SECRET_KEY must contain at least 50 characters")
 
@@ -151,6 +152,7 @@ if not DEBUG and (
     or not DEFAULT_FROM_EMAIL or not FRONTEND_BASE_URL.startswith("https://")
 ):
     raise RuntimeError("Configure production email and HTTPS FRONTEND_BASE_URL")
+
 
 EMAIL_VERIFICATION_TIMEOUT = 600
 EMAIL_VERIFICATION_MAX_ATTEMPTS = 5

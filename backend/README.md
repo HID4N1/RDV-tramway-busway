@@ -5,12 +5,13 @@ Run all commands from this directory. Python 3.13 or later is required.
 
 ## Local setup
 
-The project and initial migration are already created. Install the locked dependencies and start the API:
+The project and initial migration are already created. Install the locked dependencies and start the API. Copy `.env.example` to `.env`, then set `DJANGO_SECRET_KEY` to a unique key. Generate one with `uv run python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`. The `.env` file is ignored by Git.
 
 ```sh
 uv sync --locked
-DJANGO_DEBUG=true uv run python manage.py migrate
-DJANGO_DEBUG=true uv run python manage.py runserver
+cp .env.example .env
+uv run python manage.py migrate
+uv run python manage.py runserver
 ```
 
 SQLite uses `backend/db.sqlite3`. Local emails, including verification codes and reset links, appear in the server console. They never appear in API responses.
@@ -20,14 +21,18 @@ Configuration environment variables:
 | Variable | Local default |
 | --- | --- |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` |
-| `DJANGO_SECRET_KEY` | Development-only key when debug is explicitly enabled |
-| `DJANGO_DEBUG` | `false`; set `true` for local development |
+| `DJANGO_SECRET_KEY` | Required in `.env` or the process environment |
+| `DEBUG` | `true` in the local `.env.example` |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` |
 | `DJANGO_EMAIL_BACKEND` | Console backend only when debug is enabled |
 | `DEFAULT_FROM_EMAIL` | Local sender only when debug is enabled |
 
 Production requires a private key of at least 50 characters, explicit hosts,
 an email backend and sender, and an HTTPS `FRONTEND_BASE_URL`. Configure the
+deployment environment with those values. Values in `backend/.env` take precedence
+over process environment variables when the file exists. The tracked `.env.prod`
+is a template and is not loaded automatically. Keep actual production secrets in
+an untracked `.env` or the deployment environment. Configure the
 chosen mail provider's credentials through its server-side settings. Configure
 TLS termination, trusted proxy headers, HTTPS redirects, and HSTS after the
 deployment topology and domains are decided. The default in-process throttle
