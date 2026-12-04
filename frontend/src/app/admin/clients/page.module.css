@@ -1,0 +1,2 @@
+.clientTable th:first-child{width:21%}.clientTable th:nth-child(2){width:25%}.clientTable th:nth-child(3){width:17%}.clientTable th:nth-child(4){width:14%}.clientTable th:nth-child(5){width:13%}.clientTable th:last-child{width:10%}
+.categorySelect{height:35px;border:1px solid #ccd5dc;border-radius:5px;background:white;color:#27313a;padding:7px 9px;font:inherit}
