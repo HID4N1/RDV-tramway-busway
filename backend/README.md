@@ -8,15 +8,15 @@ Authenticated active application `admin` users and superusers can manage agents.
 Application admins receive Django staff access and narrowly scoped Users, Agents,
 and Clients permissions through the `RDV Account Administrators` group. Run
 `uv run python manage.py migrate` to add the agent role, case-insensitive email
-uniqueness, proxy admin entries, and group permissions. Existing account rows and
+uniqueness, proxy admin entries, group permissions, and location assignments. Existing account rows and
 password hashes remain in the same user table.
 
 | Method | Path | Request fields |
 | --- | --- | --- |
-| POST | `/api/v1/auth/agents/` | `first_name`, `last_name`, `email`, `phone`, `password` |
-| GET | `/api/v1/auth/agents/` | Query: `page`, `search`, `is_active=true\|false` |
+| POST | `/api/v1/auth/agents/` | `first_name`, `last_name`, `email`, `phone`, `password`, optional `location_ids` |
+| GET | `/api/v1/auth/agents/` | Query: `page`, `search`, `is_active=true\|false`, `location_id`, `assigned=true\|false` |
 | GET | `/api/v1/auth/agents/{id}/` | None |
-| PATCH, PUT | `/api/v1/auth/agents/{id}/` | Any of `first_name`, `last_name`, `email`, `phone` |
+| PATCH, PUT | `/api/v1/auth/agents/{id}/` | Any of `first_name`, `last_name`, `email`, `phone`, `location_ids` |
 | PATCH | `/api/v1/auth/agents/{id}/activation/` | `is_active` boolean |
 | POST | `/api/v1/auth/agents/{id}/password/` | `password` |
 
@@ -26,6 +26,21 @@ Agent lists have 20 records per page, ordered by ID. All agent routes reject
 DELETE. Deactivation, password changes, and role changes revoke issued access
 sessions, including tokens held when an agent is later reactivated. This API
 issues access tokens only; it has no refresh endpoint or refresh tokens.
+
+`location_ids` is a list of active Location IDs. Omit it to leave a new agent
+unassigned or preserve existing assignments on update. Supply `[]` to clear them;
+a supplied nonempty list replaces them. Duplicate IDs create one assignment.
+Both PATCH and PUT follow the existing partial-update convention. Agent list,
+detail, create, and current-user responses include `locations`, an array of
+`{"id": 1, "name": "Central", "is_active": true}` objects. An assigned location
+remains visible with `is_active: false` after deactivation. For example:
+
+```json
+{"first_name":"Sam","last_name":"Agent","email":"sam@example.com","phone":"0612345678","password":"Strong-Pass-932!","location_ids":[1,2]}
+```
+
+`GET /api/v1/auth/agents/?location_id=1&assigned=true` returns agents assigned
+to Location 1. `assigned=false` returns agents with no locations.
 
 In Django admin, Users contains all accounts, Agents contains only agents, and
 Clients contains only clients. All three sections edit the same user records and

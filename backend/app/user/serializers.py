@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from utility.identifiers import normalize_email, normalize_phone
+from app.places.models import Location
 from .models import CustomUser
 
 
@@ -34,15 +35,20 @@ class CategoryField(serializers.ChoiceField):
 class ClientProfileSerializer(serializers.ModelSerializer):
     category = CategoryField(allow_null=True)
     role = serializers.SerializerMethodField()
+    locations = serializers.SerializerMethodField()
 
     def get_role(self, obj):
         return CustomUser.Role(obj.role).api_value
+
+    def get_locations(self, obj):
+        return AgentLocationSerializer(obj.locations.all(), many=True).data if obj.role == CustomUser.Role.AGENT else []
 
     class Meta:
         model = CustomUser
         fields = (
             "id", "first_name", "last_name", "email", "phone", "role", "category",
             "educational_establishment", "workplace", "subscription_card_serial_number",
+            "locations",
         )
         # This serializer only exposes the login response; no profile update route exists.
         read_only_fields = fields
@@ -113,13 +119,23 @@ class ResetPasswordSerializer(serializers.Serializer):
         return value
 
 
+class AgentLocationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Location
+        fields = ("id", "name", "is_active")
+
+
 class AgentSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(max_length=254)
     phone = serializers.CharField(max_length=64)
+    locations = AgentLocationSerializer(many=True, read_only=True)
+    location_ids = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=Location.objects.filter(is_active=True), write_only=True, required=False,
+    )
 
     class Meta:
         model = CustomUser
-        fields = ("id", "first_name", "last_name", "email", "phone", "is_active")
+        fields = ("id", "first_name", "last_name", "email", "phone", "is_active", "locations", "location_ids")
         read_only_fields = ("id",)
 
     def validate_email(self, value):
@@ -149,12 +165,19 @@ class AgentSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({field: "This field may not be blank."})
         return attrs
 
+    def update(self, instance, validated_data):
+        locations = validated_data.pop("location_ids", None)
+        instance = super().update(instance, validated_data)
+        if locations is not None:
+            instance.locations.set(locations)
+        return instance
+
 
 class AgentCreateSerializer(AgentSerializer):
     password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
 
     class Meta(AgentSerializer.Meta):
-        fields = ("id", "first_name", "last_name", "email", "phone", "password")
+        fields = ("id", "first_name", "last_name", "email", "phone", "password", "locations", "location_ids")
 
     def validate_password(self, value):
         user = CustomUser(**{key: val for key, val in self.initial_data.items()

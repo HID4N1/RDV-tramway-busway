@@ -30,6 +30,7 @@ class CustomUser(AbstractUser):
     phone = models.CharField(max_length=13, unique=True)
     category = models.PositiveSmallIntegerField(choices=Category.choices, null=True, blank=True)
     role = models.PositiveSmallIntegerField(choices=Role.choices, default=Role.CLIENT)
+    locations = models.ManyToManyField("places.Location", related_name="agents", blank=True)
     educational_establishment = models.CharField(max_length=255, blank=True)
     workplace = models.CharField(max_length=255, blank=True)
     subscription_card_serial_number = models.CharField(
@@ -108,6 +109,8 @@ class CustomUser(AbstractUser):
             self.subscription_card_serial_number or ""
         ).strip() or None
         super().save(*args, **kwargs)
+        if previous and previous["role"] == self.Role.AGENT and self.role != self.Role.AGENT:
+            self.locations.clear()
         if not self.is_superuser and (previous is None or previous["role"] != self.role or previous["is_superuser"]):
             from django.contrib.auth.models import Group
             managed = Group.objects.filter(name="RDV Account Administrators").first()

@@ -1,7 +1,9 @@
 from unittest.mock import patch
 
 from django.test import override_settings
+from django.core.cache import cache
 from rest_framework.test import APITestCase
+from app.places.models import Location
 
 from ..models import AuthEmailDelivery, AuthSession, CustomUser
 
@@ -13,6 +15,7 @@ class AgentTests(APITestCase):
     base = "/api/v1/auth/agents/"
 
     def setUp(self):
+        cache.clear()
         self.admin = CustomUser.objects.create_user(
             email="admin@example.com", phone="0611111111", password=self.password,
             first_name="Admin", last_name="User", role=CustomUser.Role.ADMIN,
@@ -130,3 +133,76 @@ class AgentTests(APITestCase):
         self.assertFalse(self.admin.groups.filter(name="RDV Account Administrators").exists())
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(self.client.get(self.base).status_code, 401)
+
+    def test_location_assignments_and_responses(self):
+        first = Location.objects.create(name="Central", address="A")
+        second = Location.objects.create(name="South", address="B")
+        self.authorize(self.admin)
+        response = self.client.post(self.base, {**self.agent_data, "location_ids": [first.pk, second.pk, first.pk]}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        agent = CustomUser.objects.get(pk=response.data["id"])
+        self.assertEqual(set(agent.locations.values_list("id", flat=True)), {first.pk, second.pk})
+        self.assertEqual(response.data["locations"], [
+            {"id": first.pk, "name": "Central", "is_active": True},
+            {"id": second.pk, "name": "South", "is_active": True},
+        ])
+        other = self.client.post(self.base, {**self.agent_data, "email": "other@example.com", "phone": "0644444444",
+                                             "location_ids": [first.pk]}, format="json")
+        self.assertEqual(other.status_code, 201, other.data)
+        self.assertEqual(first.agents.filter(role=CustomUser.Role.AGENT).count(), 2)
+        unassigned = self.client.post(self.base, {**self.agent_data, "email": "free@example.com", "phone": "0655555555"}, format="json")
+        self.assertEqual(unassigned.status_code, 201, unassigned.data)
+        self.assertEqual(unassigned.data["locations"], [])
+        url = f"{self.base}{agent.pk}/"
+        self.assertEqual(len(self.client.get(url).data["locations"]), 2)
+        self.assertEqual(len(self.client.get(self.base, {"location_id": first.pk}).data["results"]), 2)
+        self.assertEqual(self.client.get(self.base, {"assigned": "true"}).data["count"], 2)
+        self.assertEqual(self.client.get(self.base, {"assigned": "false"}).data["count"], 1)
+        self.assertEqual(self.client.get(self.base, {"assigned": "true", "location_id": first.pk}).data["count"], 2)
+        self.assertEqual(self.client.put(url, {"location_ids": [second.pk]}, format="json").status_code, 200)
+        self.assertEqual(list(agent.locations.values_list("id", flat=True)), [second.pk])
+        self.assertEqual(self.client.patch(url, {"last_name": "Updated"}, format="json").status_code, 200)
+        self.assertEqual(list(agent.locations.values_list("id", flat=True)), [second.pk])
+        self.assertEqual(self.client.patch(url, {"location_ids": []}, format="json").status_code, 200)
+        self.assertFalse(agent.locations.exists())
+
+    def test_inactive_and_invalid_assignments_do_not_partially_write(self):
+        active = Location.objects.create(name="Active", address="A")
+        inactive = Location.objects.create(name="Inactive", address="B", is_active=False)
+        agent = self.create_agent()
+        url = f"{self.base}{agent.pk}/"
+        for ids in ([active.pk, 999999], [active.pk, inactive.pk]):
+            response = self.client.patch(url, {"first_name": "Changed", "location_ids": ids}, format="json")
+            self.assertEqual(response.status_code, 400, response.data)
+            agent.refresh_from_db()
+            self.assertEqual(agent.first_name, "Agent")
+            self.assertFalse(agent.locations.exists())
+        self.assertEqual(self.client.post(self.base, {**self.agent_data, "email": "invalid@example.com",
+                                                      "phone": "0644444444", "location_ids": [inactive.pk]}, format="json").status_code, 400)
+        self.assertFalse(CustomUser.objects.filter(email="invalid@example.com").exists())
+        self.assertEqual(self.client.patch(url, {"location_ids": [active.pk]}, format="json").status_code, 200)
+        active.is_active = False
+        active.save(update_fields=["is_active"])
+        self.assertEqual(agent.locations.count(), 1)
+        self.assertEqual(self.client.get(url).data["locations"][0]["is_active"], False)
+        self.assertEqual(self.client.patch(url, {"location_ids": [active.pk]}, format="json").status_code, 400)
+        self.assertEqual(agent.locations.count(), 1)
+
+    def test_only_admins_assign_and_role_change_clears(self):
+        location = Location.objects.create(name="Central", address="A")
+        agent = self.create_agent()
+        url = f"{self.base}{agent.pk}/"
+        self.authorize(self.client_user)
+        self.assertEqual(self.client.patch(url, {"location_ids": [location.pk]}, format="json").status_code, 403)
+        self.assertEqual(self.client.post(self.base, {**self.agent_data, "location_ids": [location.pk]}, format="json").status_code, 403)
+        self.authorize(self.admin)
+        self.assertEqual(self.client.patch(f"{self.base}{self.client_user.pk}/", {"location_ids": [location.pk]}, format="json").status_code, 404)
+        agent.locations.add(location)
+        self.assertEqual(self.login(agent.email).data["user"]["locations"][0]["id"], location.pk)
+        self.client.credentials()
+        self.authorize(agent)
+        self.assertEqual(self.client.get("/api/v1/auth/session/").data["user"]["locations"][0]["name"], "Central")
+        agent.role = CustomUser.Role.CLIENT
+        agent.category = CustomUser.Category.STUDENT
+        agent.save(update_fields=["role", "category"])
+        self.assertFalse(agent.locations.exists())

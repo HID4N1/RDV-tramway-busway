@@ -330,7 +330,7 @@ class AgentListCreateView(generics.ListCreateAPIView):
     pagination_class = AgentPagination
 
     def get_queryset(self):
-        queryset = CustomUser.objects.filter(role=CustomUser.Role.AGENT).order_by("id")
+        queryset = CustomUser.objects.filter(role=CustomUser.Role.AGENT).prefetch_related("locations").order_by("id")
         search = self.request.query_params.get("search", "").strip()
         if search:
             queryset = queryset.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) |
@@ -340,7 +340,21 @@ class AgentListCreateView(generics.ListCreateAPIView):
             if active.lower() not in ("true", "false"):
                 raise ValidationError({"is_active": "Use true or false."})
             queryset = queryset.filter(is_active=active.lower() == "true")
-        return queryset
+        location_id = self.request.query_params.get("location_id")
+        if location_id is not None:
+            try:
+                location_id = int(location_id)
+                if location_id < 1:
+                    raise ValueError
+            except ValueError:
+                raise ValidationError({"location_id": "Use a positive integer."})
+            queryset = queryset.filter(locations__id=location_id)
+        assigned = self.request.query_params.get("assigned")
+        if assigned is not None:
+            if assigned.lower() not in ("true", "false"):
+                raise ValidationError({"assigned": "Use true or false."})
+            queryset = queryset.filter(locations__isnull=assigned.lower() == "false")
+        return queryset.distinct()
 
     def get_serializer_class(self):
         return AgentCreateSerializer if self.request.method == "POST" else AgentSerializer
@@ -351,10 +365,13 @@ class AgentListCreateView(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data.copy()
         password = data.pop("password")
+        locations = data.pop("location_ids", [])
         try:
-            user = CustomUser.objects.create_user(password=password, **data,
-                role=CustomUser.Role.AGENT, category=None, is_active=True,
-                is_staff=False, is_superuser=False, email_verified=True)
+            with transaction.atomic():
+                user = CustomUser.objects.create_user(password=password, **data,
+                    role=CustomUser.Role.AGENT, category=None, is_active=True,
+                    is_staff=False, is_superuser=False, email_verified=True)
+                user.locations.set(locations)
         except IntegrityError:
             raise ValidationError({"detail": "An account with this email or phone already exists."})
         return Response(AgentSerializer(user).data, status=201)
@@ -366,15 +383,16 @@ class AgentDetailView(generics.RetrieveUpdateAPIView):
     http_method_names = ["get", "patch", "put", "head", "options"]
 
     def get_queryset(self):
-        return CustomUser.objects.filter(role=CustomUser.Role.AGENT)
+        return CustomUser.objects.filter(role=CustomUser.Role.AGENT).prefetch_related("locations")
 
     def update(self, request, *args, **kwargs):
-        reject_extra_fields(request.data, ("first_name", "last_name", "email", "phone"))
+        reject_extra_fields(request.data, ("first_name", "last_name", "email", "phone", "location_ids"))
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         try:
-            serializer.save()
+            with transaction.atomic():
+                serializer.save()
         except IntegrityError:
             raise ValidationError({"detail": "An account with this email or phone already exists."})
         return Response(serializer.data)

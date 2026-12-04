@@ -3,17 +3,43 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from utility.identifiers import normalize_email, normalize_phone
+from app.places.models import Location
 from .models import Agent, Client, CustomUser
 
 
-class AccountCreationForm(AdminUserCreationForm):
+class AgentLocationsFormMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.role == CustomUser.Role.AGENT:
+            self.fields["locations"].queryset = Location.objects.filter(
+                Q(is_active=True) | Q(agents=self.instance)
+            ).distinct()
+
+    def clean_locations(self):
+        locations = self.cleaned_data["locations"]
+        role = self.cleaned_data.get("role", getattr(self, "fixed_role", None))
+        if role is None:
+            role = self.instance.role
+        if role != CustomUser.Role.AGENT and locations:
+            if self.instance.pk and self.instance.role == CustomUser.Role.AGENT:
+                return Location.objects.none()
+            raise ValidationError("Only agents may have location assignments.")
+        return locations
+
+
+class AccountCreationForm(AgentLocationsFormMixin, AdminUserCreationForm):
+    locations = forms.ModelMultipleChoiceField(
+        queryset=Location.objects.filter(is_active=True), required=False,
+        widget=forms.SelectMultiple(attrs={"size": 8}),
+    )
     class Meta(AdminUserCreationForm.Meta):
         model = CustomUser
         fields = ("email", "first_name", "last_name", "phone", "role", "category",
                   "educational_establishment", "workplace", "subscription_card_serial_number",
-                  "email_verified", "is_active")
+                  "email_verified", "is_active", "locations")
 
     def clean_email(self):
         email = normalize_email(self.cleaned_data["email"])
@@ -35,12 +61,16 @@ class AccountCreationForm(AdminUserCreationForm):
         return cleaned
 
 
-class AccountChangeForm(UserChangeForm):
+class AccountChangeForm(AgentLocationsFormMixin, UserChangeForm):
+    locations = forms.ModelMultipleChoiceField(
+        queryset=Location.objects.filter(is_active=True), required=False,
+        widget=forms.SelectMultiple(attrs={"size": 8}),
+    )
     class Meta(UserChangeForm.Meta):
         model = CustomUser
         fields = ("email", "first_name", "last_name", "phone", "role", "category",
                   "educational_establishment", "workplace", "subscription_card_serial_number",
-                  "email_verified", "is_active")
+                  "email_verified", "is_active", "locations")
 
     def clean_email(self):
         email = normalize_email(self.cleaned_data["email"])
@@ -76,6 +106,7 @@ class ScopedCreationForm(AccountCreationForm):
             obj.email_verified = True
         if commit:
             obj.save()
+            self.save_m2m()
         return obj
 
 
@@ -88,9 +119,11 @@ class AgentCreationForm(ScopedCreationForm):
 
 class ClientCreationForm(ScopedCreationForm):
     fixed_role = CustomUser.Role.CLIENT
+    locations = None
 
     class Meta(AccountCreationForm.Meta):
         model = Client
+        fields = tuple(field for field in AccountCreationForm.Meta.fields if field != "locations")
 
 
 class AgentChangeForm(AccountChangeForm):
@@ -99,8 +132,11 @@ class AgentChangeForm(AccountChangeForm):
 
 
 class ClientChangeForm(AccountChangeForm):
+    locations = None
+
     class Meta(AccountChangeForm.Meta):
         model = Client
+        fields = tuple(field for field in AccountChangeForm.Meta.fields if field != "locations")
 
 
 class BaseAccountAdmin(UserAdmin):
@@ -121,7 +157,7 @@ class BaseAccountAdmin(UserAdmin):
     add_fieldsets = (
         (None, {"fields": ("email", "first_name", "last_name", "phone", "role", "category",
                            "educational_establishment", "workplace", "subscription_card_serial_number",
-                           "email_verified", "is_active", "usable_password", "password1", "password2")}),
+                           "email_verified", "is_active", "locations", "usable_password", "password1", "password2")}),
     )
     actions = None
 
@@ -163,6 +199,8 @@ class BaseAccountAdmin(UserAdmin):
 class AccountAdmin(BaseAccountAdmin):
     def get_fieldsets(self, request, obj=None):
         sections = super().get_fieldsets(request, obj)
+        if obj and obj.role == CustomUser.Role.AGENT:
+            sections = (*sections, ("Agent locations", {"fields": ("locations",)}))
         if request.user.is_superuser and obj:
             return (*sections, ("Django permissions", {"fields": ("is_staff", "is_superuser", "groups", "user_permissions")}))
         return sections
@@ -177,6 +215,8 @@ class ScopedAccountAdmin(BaseAccountAdmin):
 
     def get_fieldsets(self, request, obj=None):
         fields = ["email", "first_name", "last_name", "phone", "is_active"]
+        if self.fixed_role == CustomUser.Role.AGENT:
+            fields.append("locations")
         if self.fixed_role == CustomUser.Role.CLIENT:
             fields += ["category", "educational_establishment", "workplace",
                        "subscription_card_serial_number", "email_verified"]

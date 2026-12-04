@@ -2,16 +2,21 @@ import os
 from unittest.mock import patch
 
 from django.contrib import admin
+from django.core.cache import cache
 from django.core.management import call_command
 from django.forms import Select, modelform_factory
 from django.test import RequestFactory
 from rest_framework.test import APITestCase
+from app.places.models import Location
 
 from ..models import Agent, Client, CustomUser
 
 
 class AdminAccountTests(APITestCase):
     password = "Initial-Strong-Pass-932!"
+
+    def setUp(self):
+        cache.clear()
 
     def login(self, identifier):
         return self.client.post("/api/v1/auth/login/", {
@@ -107,6 +112,7 @@ class AgentAdminTests(APITestCase):
     password = "Initial-Strong-Pass-932!"
 
     def setUp(self):
+        cache.clear()
         self.admin = CustomUser.objects.create_user(
             email="admin@example.com", phone="0611111111", password=self.password,
             first_name="Admin", last_name="User", role=CustomUser.Role.ADMIN,
@@ -160,3 +166,57 @@ class AgentAdminTests(APITestCase):
             self.assertFalse(user.is_superuser or user.is_staff)
             if expected_role == CustomUser.Role.AGENT:
                 self.assertTrue(user.email_verified)
+
+    def test_admin_location_forms_and_role_change(self):
+        active = Location.objects.create(name="Central", address="A")
+        inactive = Location.objects.create(name="Closed", address="B", is_active=False)
+        request = RequestFactory().get("/admin/")
+        request.user = self.admin
+        agent_admin = admin.site._registry[Agent]
+        form_class = agent_admin.get_form(request)
+        form = form_class(data={"email": "assigned@example.com", "phone": "0666666666",
+                                "first_name": "Assigned", "last_name": "Agent", "is_active": "on",
+                                "password1": self.password, "password2": self.password,
+                                "locations": [active.pk]})
+        self.assertTrue(form.is_valid(), form.errors)
+        agent = form.save()
+        self.assertEqual(list(agent.locations.values_list("id", flat=True)), [active.pk])
+        self.assertIn("locations", agent_admin.get_form(request, agent).base_fields)
+        second = Location.objects.create(name="West", address="D")
+        edit = agent_admin.get_form(request, agent)(data={
+            "email": agent.email, "phone": agent.phone, "first_name": agent.first_name,
+            "last_name": agent.last_name, "is_active": "on", "locations": [active.pk, second.pk],
+        }, instance=agent)
+        self.assertTrue(edit.is_valid(), edit.errors)
+        edit.save()
+        self.assertEqual(set(agent.locations.values_list("id", flat=True)), {active.pk, second.pk})
+        self.assertNotIn("locations", admin.site._registry[Client].get_form(request).base_fields)
+        invalid = form_class(data={"email": "invalid@example.com", "phone": "0677777777",
+                                   "first_name": "Invalid", "last_name": "Agent", "password1": self.password,
+                                   "password2": self.password, "locations": [inactive.pk]})
+        self.assertFalse(invalid.is_valid())
+        self.assertIn("locations", invalid.errors)
+        active.is_active = False
+        active.save(update_fields=["is_active"])
+        self.assertIn(active, agent_admin.get_form(request, agent)(instance=agent).fields["locations"].queryset)
+        user_admin = admin.site._registry[CustomUser]
+        self.assertIn("locations", user_admin.get_form(request, agent).base_fields)
+        change_form = user_admin.get_form(request, agent)(data={
+            "email": agent.email, "phone": agent.phone, "first_name": agent.first_name,
+            "last_name": agent.last_name, "role": CustomUser.Role.CLIENT,
+            "category": CustomUser.Category.STUDENT, "is_active": "on",
+            "locations": [active.pk],
+        }, instance=agent)
+        self.assertTrue(change_form.is_valid(), change_form.errors)
+        agent = change_form.save()
+        self.assertFalse(agent.locations.exists())
+        self.assertNotIn("locations", str(user_admin.get_fieldsets(request, agent)))
+        another = Location.objects.create(name="East", address="C")
+        client_form = user_admin.get_form(request)(data={
+            "email": "client2@example.com", "phone": "0688888888", "first_name": "Client",
+            "last_name": "Two", "role": CustomUser.Role.CLIENT,
+            "category": CustomUser.Category.STUDENT, "password1": self.password,
+            "password2": self.password, "locations": [another.pk],
+        })
+        self.assertFalse(client_form.is_valid())
+        self.assertIn("locations", client_form.errors)
