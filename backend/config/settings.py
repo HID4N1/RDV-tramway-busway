@@ -193,6 +193,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {"auth": "20/minute"},
 }
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=36000),
     "CHECK_REVOKE_TOKEN": True,
 }
