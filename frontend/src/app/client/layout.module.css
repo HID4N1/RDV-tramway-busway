@@ -5,5 +5,5 @@
 @media (max-width: 720px) {
   .layout { display: block; }
   .sidebar { width: 100%; height: auto; position: static; }
-  .content { padding: 16px; }
+  .content { padding: 0; }
 }
