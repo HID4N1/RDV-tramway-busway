@@ -183,3 +183,13 @@ class SchedulingAPITests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         self.assertEqual(self.client.delete(f"/api/v1/schedule-exceptions/{exception_id}/").status_code, 204)
         self.assertEqual(self.client.get("/api/v1/availability/", {"date": day.isoformat()}).data[0]["capacity"], 80)
+
+    def test_availability_is_empty_when_cutoff_exhausts_horizon(self):
+        self.client.force_authenticate(user=self.admin)
+        settings = BookingSettings.current()
+        settings.booking_horizon_days = 1
+        settings.next_day_cutoff_time = time(0)
+        settings.save()
+        response = self.client.get("/api/v1/availability/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])

@@ -181,6 +181,8 @@ class AvailabilityView(APIView):
 
     def get(self, request):
         first, last = booking_dates()
+        if first > last and not any(key in request.query_params for key in ("date", "date_from", "date_until")):
+            return Response([])
         day = date_filter(request.query_params, "date")
         start = date_filter(request.query_params, "date_from") or day or first
         end = date_filter(request.query_params, "date_until") or day or last
