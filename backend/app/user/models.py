@@ -48,6 +48,7 @@ class CustomUser(AbstractUser):
     objects = CustomUserManager()
 
     class Meta(AbstractUser.Meta):
+        indexes = [models.Index(fields=["role", "id"], name="user_role_id_idx")]
         constraints = [
             models.UniqueConstraint(Lower("email"), name="user_email_case_insensitive_unique"),
             models.CheckConstraint(

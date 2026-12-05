@@ -33,14 +33,4 @@ export async function request<T>(path: string, options: { method?: "GET" | "POST
   return data as T;
 }
 
-export async function allPages<T>(path: string): Promise<T[]> {
-  const items: T[] = [];
-  let page = 1;
-  for (;;) {
-    const result = await request<Page<T>>(`${path}?page=${page}`);
-    items.push(...result.results);
-    if (!result.next) return items;
-    page += 1;
-  }
-}
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Request failed. Please try again.";

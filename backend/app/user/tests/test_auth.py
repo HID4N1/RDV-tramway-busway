@@ -14,7 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase, APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
-from ..models import AuthEmailDelivery, CustomUser
+from ..models import AuthEmailDelivery, AuthSession, CustomUser
 
 
 @override_settings(
@@ -203,14 +203,13 @@ class AuthTests(APITestCase):
         self.assertEqual(self.login(password=self.new_password).status_code, 200)
         self.assertEqual(self.login(password=self.password).status_code, 401)
 
-    def test_expired_session_token_is_rejected(self):
+    def test_expired_session_record_is_rejected(self):
         self.verified_user()
         access = self.login().data["access"]
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
-        future = timezone.now() + timedelta(minutes=16)
-        with patch("rest_framework_simplejwt.tokens.aware_utcnow", return_value=future):
-            self.assertEqual(client.get(self.base + "session/").status_code, 401)
+        AuthSession.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(client.get(self.base + "session/").status_code, 401)
 
     def test_registration_mail_failure_is_recoverable(self):
         from utility.email import EmailDeliveryError

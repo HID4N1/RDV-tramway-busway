@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/auth-context";
@@ -45,15 +45,12 @@ function matches(pathname: string, href: string) {
 export function ClientSidebar() {
   const pathname = usePathname();
   const { user, status } = useAuth();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openForPath, setOpenForPath] = useState<string | null>(null);
+  const menuOpen = openForPath === pathname;
   const activeHref = navigation
     .filter((item) => matches(pathname, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(" ").trim();
-
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
 
   return (
     <div className={styles.shell} data-open={menuOpen}>
@@ -65,7 +62,7 @@ export function ClientSidebar() {
           aria-expanded={menuOpen}
           aria-controls="client-navigation"
           aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
-          onClick={() => setMenuOpen((open) => !open)}
+          onClick={() => setOpenForPath(menuOpen ? null : pathname)}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             {menuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
@@ -80,7 +77,7 @@ export function ClientSidebar() {
                 href={item.href}
                 className={styles.link + (activeHref === item.href ? " " + styles.active : "")}
                 aria-current={activeHref === item.href ? "page" : undefined}
-                onClick={() => setMenuOpen(false)}
+                onClick={() => setOpenForPath(null)}
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { allPages, errorMessage, request, SchedulingError, type BlockedDate, type BookingSettings, type Fields, type Timeslot } from "./scheduling-api";
+import { errorMessage, request, SchedulingError, type BlockedDate, type BookingSettings, type Fields, type Page, type Timeslot } from "./scheduling-api";
 import styles from "./page.module.css";
 
 const time = (value: string) => value.slice(0, 5);
@@ -15,6 +15,10 @@ function Field({ label, value, onChange, error, type = "text", min }: { label: s
 export default function SchedulingPage() {
   const [slots, setSlots] = useState<Timeslot[]>([]);
   const [dates, setDates] = useState<BlockedDate[]>([]);
+  const [slotPage, setSlotPage] = useState(1);
+  const [datePage, setDatePage] = useState(1);
+  const [slotCount, setSlotCount] = useState(0);
+  const [dateCount, setDateCount] = useState(0);
   const [settings, setSettings] = useState<BookingSettings | null>(null);
   const [draftSettings, setDraftSettings] = useState({ booking_horizon_days: "", next_day_cutoff_time: "", max_reservations: "" });
   const [slotDraft, setSlotDraft] = useState({ start_time: "", end_time: "" });
@@ -29,14 +33,15 @@ export default function SchedulingPage() {
 
   useEffect(() => {
     let live = true;
-    Promise.all([allPages<Timeslot>("timeslots/"), allPages<BlockedDate>("blocked-dates/"), request<BookingSettings>("booking-settings/")]).then(([loadedSlots, loadedDates, loadedSettings]) => {
+    Promise.all([request<Page<Timeslot>>(`timeslots/?page=${slotPage}`), request<Page<BlockedDate>>(`blocked-dates/?page=${datePage}`), request<BookingSettings>("booking-settings/")]).then(([loadedSlots, loadedDates, loadedSettings]) => {
       if (!live) return;
-      setSlots(loadedSlots); setDates(loadedDates); setSettings(loadedSettings);
+      setSlots(loadedSlots.results); setDates(loadedDates.results);
+      setSlotCount(loadedSlots.count); setDateCount(loadedDates.count); setSettings(loadedSettings);
       setDraftSettings({ booking_horizon_days: String(loadedSettings.booking_horizon_days), next_day_cutoff_time: time(loadedSettings.next_day_cutoff_time), max_reservations: String(loadedSettings.max_reservations) });
       setLoading(false);
     }).catch((error) => { if (live) { setMessage({ load: errorMessage(error) }); setLoading(false); } });
     return () => { live = false; };
-  }, [refresh]);
+  }, [refresh, slotPage, datePage]);
 
   async function run(section: string, work: () => Promise<void>) {
     if (busy) return;
@@ -66,7 +71,7 @@ export default function SchedulingPage() {
     });
   }
   async function unblockDate(id: number) {
-    await run("dates", async () => { await request(`blocked-dates/${id}/`, { method: "DELETE" }); setDates((current) => current.filter((item) => item.id !== id)); if (editingDate === id) { setEditingDate(null); setDateDraft({ date: "", reason: "" }); } });
+    await run("dates", async () => { await request(`blocked-dates/${id}/`, { method: "DELETE" }); if (datePage > 1 && dateCount - 1 <= (datePage - 1) * 20) setDatePage((page) => page - 1); setRefresh((value) => value + 1); if (editingDate === id) { setEditingDate(null); setDateDraft({ date: "", reason: "" }); } });
   }
   async function saveSettings() {
     if (!positive(draftSettings.booking_horizon_days) || !positive(draftSettings.max_reservations) || !draftSettings.next_day_cutoff_time) return;
@@ -88,12 +93,14 @@ export default function SchedulingPage() {
       <section className={styles.configSection}><h2>Shared timeslots</h2><p className={styles.hint}>Active timeslots repeat every day of every week at all active meeting points.</p>
         <div className={styles.tableWrap}><table><thead><tr><th>Start</th><th>End</th><th>Status</th><th>Actions</th></tr></thead><tbody>{slots.map((slot) => <tr key={slot.id}><td>{time(slot.start_time)}</td><td>{time(slot.end_time)}</td><td>{slot.is_active ? "Active" : "Inactive"}</td><td><div className={styles.actions}><button className={styles.secondary} disabled={!!busy} onClick={() => { setEditingSlot(slot.id); setSlotDraft({ start_time: time(slot.start_time), end_time: time(slot.end_time) }); }}>Edit</button><button className={styles.secondary} disabled={!!busy} onClick={() => toggleSlot(slot)}>{slot.is_active ? "Deactivate" : "Activate"}</button></div></td></tr>)}</tbody></table></div>
         {slots.length === 0 && <p className={styles.hint}>No timeslots yet.</p>}
+        {slotCount > 20 && <div className={styles.actions}><button className={styles.secondary} disabled={slotPage === 1 || !!busy} onClick={() => setSlotPage((page) => page - 1)}>Previous</button><span>Page {slotPage} of {Math.ceil(slotCount / 20)}</span><button className={styles.secondary} disabled={slotPage * 20 >= slotCount || !!busy} onClick={() => setSlotPage((page) => page + 1)}>Next</button></div>}
         <div className={styles.formRow}><Field label="Start time" type="time" value={slotDraft.start_time} onChange={(value) => setSlotDraft((current) => ({ ...current, start_time: value }))} error={errors.slots?.start_time} /><Field label="End time" type="time" value={slotDraft.end_time} onChange={(value) => setSlotDraft((current) => ({ ...current, end_time: value }))} error={errors.slots?.end_time} /><button className={styles.primary} disabled={!!busy || !slotDraft.start_time || !slotDraft.end_time || slotDraft.start_time >= slotDraft.end_time} onClick={saveSlot}>{editingSlot ? "Save timeslot" : "Add timeslot"}</button>{editingSlot && <button className={styles.secondary} onClick={() => { setEditingSlot(null); setSlotDraft({ start_time: "", end_time: "" }); }}>Cancel</button>}</div>
         {slotDraft.start_time && slotDraft.end_time && slotDraft.start_time >= slotDraft.end_time && <p className={styles.inlineError}>End time must be after start time.</p>}{message.slots && <p className={styles.error} role="alert">{message.slots}</p>}
       </section>
       <section className={styles.configSection}><h2>Globally blocked dates</h2><p className={styles.hint}>A blocked date is unavailable at every location, meeting point, and timeslot.</p>
         <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Reason</th><th>Actions</th></tr></thead><tbody>{dates.map((item) => <tr key={item.id}><td>{item.date}</td><td>{item.reason || "—"}</td><td><div className={styles.actions}><button className={styles.secondary} disabled={!!busy} onClick={() => { setEditingDate(item.id); setDateDraft({ date: item.date, reason: item.reason }); }}>Edit</button><button className={styles.secondary} disabled={!!busy} onClick={() => unblockDate(item.id)}>Unblock</button></div></td></tr>)}</tbody></table></div>
         {dates.length === 0 && <p className={styles.hint}>No dates are blocked.</p>}
+        {dateCount > 20 && <div className={styles.actions}><button className={styles.secondary} disabled={datePage === 1 || !!busy} onClick={() => setDatePage((page) => page - 1)}>Previous</button><span>Page {datePage} of {Math.ceil(dateCount / 20)}</span><button className={styles.secondary} disabled={datePage * 20 >= dateCount || !!busy} onClick={() => setDatePage((page) => page + 1)}>Next</button></div>}
         <div className={styles.formRow}><Field label="Date" type="date" value={dateDraft.date} onChange={(value) => setDateDraft((current) => ({ ...current, date: value }))} error={errors.dates?.date} /><Field label="Reason (optional)" value={dateDraft.reason} onChange={(value) => setDateDraft((current) => ({ ...current, reason: value }))} error={errors.dates?.reason} /><button className={styles.primary} disabled={!!busy || !dateDraft.date} onClick={saveDate}>{editingDate ? "Save blocked date" : "Block date"}</button>{editingDate && <button className={styles.secondary} onClick={() => { setEditingDate(null); setDateDraft({ date: "", reason: "" }); }}>Cancel</button>}</div>
         {message.dates && <p className={styles.error} role="alert">{message.dates}</p>}
       </section>
