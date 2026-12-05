@@ -42,6 +42,21 @@ remains visible with `is_active: false` after deactivation. For example:
 `GET /api/v1/auth/agents/?location_id=1&assigned=true` returns agents assigned
 to Location 1. `assigned=false` returns agents with no locations.
 
+## Client management
+
+Authenticated active application admins and superusers can manage client accounts
+through `/api/v1/auth/clients/`. GET lists 20 clients per page and accepts `page`,
+`search`, `category=student|employee`, `is_active=true|false`, and
+`email_verified=true|false`. POST creates an active client with `first_name`,
+`last_name`, `email`, `phone`, `category`, `password`, optional
+`educational_establishment` or `workplace`, and optional `email_verified`.
+GET and PATCH on `/api/v1/auth/clients/{id}/` read and edit the same profile
+fields. PATCH `/api/v1/auth/clients/{id}/activation/` accepts `is_active`;
+POST `/api/v1/auth/clients/{id}/password/` accepts `password`. Changing a client
+email resets verification unless the new address is explicitly marked verified.
+Password changes and deactivation revoke active sessions. Client routes reject
+DELETE and cannot access agent or admin accounts.
+
 In Django admin, Users contains all accounts, Agents contains only agents, and
 Clients contains only clients. All three sections edit the same user records and
 use deactivation instead of deletion. Non-superuser administrators cannot edit

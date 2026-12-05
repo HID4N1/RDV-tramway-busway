@@ -32,6 +32,8 @@ from .serializers import (
     ClientProfileSerializer, EmailSerializer, LoginSerializer, RegisterSerializer,
     ResetPasswordSerializer, VerifySerializer, AgentSerializer, AgentCreateSerializer,
     AgentPasswordSerializer, ClientProfileUpdateSerializer, ClientPasswordChangeSerializer,
+    ClientAdminSerializer, ClientAdminCreateSerializer,
+    CategoryField,
 )
 
 
@@ -465,6 +467,93 @@ class AgentPasswordView(APIView):
     def post(self, request, pk):
         reject_extra_fields(request.data, ("password",))
         user = generics.get_object_or_404(CustomUser.objects.filter(role=CustomUser.Role.AGENT), pk=pk)
+        serializer = AgentPasswordSerializer(data=request.data, context={"user": user})
+        serializer.is_valid(raise_exception=True)
+        user.set_password(serializer.validated_data["password"])
+        user.save(update_fields=["password"])
+        return Response({"detail": "Password updated."})
+
+
+class ClientListCreateView(generics.ListCreateAPIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+    pagination_class = AgentPagination
+
+    def get_queryset(self):
+        queryset = CustomUser.objects.filter(role=CustomUser.Role.CLIENT).order_by("id")
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) |
+                                       Q(email__icontains=search) | Q(phone__icontains=search))
+        for field in ("is_active", "email_verified"):
+            value = self.request.query_params.get(field)
+            if value is not None:
+                if value.lower() not in ("true", "false"):
+                    raise ValidationError({field: "Use true or false."})
+                queryset = queryset.filter(**{field: value.lower() == "true"})
+        category = self.request.query_params.get("category")
+        if category is not None:
+            if category not in CategoryField.public_to_database:
+                raise ValidationError({"category": "Use student or employee."})
+            queryset = queryset.filter(category=CategoryField.public_to_database[category])
+        return queryset
+
+    def get_serializer_class(self):
+        return ClientAdminCreateSerializer if self.request.method == "POST" else ClientAdminSerializer
+
+    def post(self, request, *args, **kwargs):
+        reject_extra_fields(request.data, ("first_name", "last_name", "email", "phone", "category",
+                                           "educational_establishment", "workplace", "email_verified", "password"))
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data.copy()
+        password = data.pop("password")
+        try:
+            with transaction.atomic():
+                user = CustomUser.objects.create_user(password=password, **data,
+                    role=CustomUser.Role.CLIENT, is_active=True, is_staff=False,
+                    is_superuser=False)
+        except IntegrityError:
+            raise ValidationError({"detail": "An account with this email or phone already exists."})
+        return Response(ClientAdminSerializer(user).data, status=201)
+
+
+class ClientDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated, IsAccountAdmin]
+    serializer_class = ClientAdminSerializer
+    http_method_names = ["get", "patch", "put", "head", "options"]
+
+    def get_queryset(self):
+        return CustomUser.objects.filter(role=CustomUser.Role.CLIENT)
+
+    def update(self, request, *args, **kwargs):
+        reject_extra_fields(request.data, ("first_name", "last_name", "email", "phone", "category",
+                                           "educational_establishment", "workplace", "email_verified"))
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError:
+            raise ValidationError({"detail": "An account with this email or phone already exists."})
+        return Response(serializer.data)
+
+
+class ClientActivationView(AgentActivationView):
+    def patch(self, request, pk):
+        reject_extra_fields(request.data, ("is_active",))
+        if type(request.data.get("is_active")) is not bool:
+            raise ValidationError({"is_active": "A boolean is required."})
+        user = generics.get_object_or_404(CustomUser.objects.filter(role=CustomUser.Role.CLIENT), pk=pk)
+        user.is_active = request.data["is_active"]
+        user.save(update_fields=["is_active"])
+        return Response(ClientAdminSerializer(user).data)
+
+
+class ClientPasswordView(AgentPasswordView):
+    def post(self, request, pk):
+        reject_extra_fields(request.data, ("password",))
+        user = generics.get_object_or_404(CustomUser.objects.filter(role=CustomUser.Role.CLIENT), pk=pk)
         serializer = AgentPasswordSerializer(data=request.data, context={"user": user})
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data["password"])
