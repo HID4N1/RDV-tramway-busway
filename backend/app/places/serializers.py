@@ -44,7 +44,7 @@ class MeetingPointSerializer(ValidatedModelSerializer):
     location_name = serializers.CharField(source="location.name", read_only=True)
 
     def validate(self, attrs):
-        if self.instance is None and "location" in attrs and not attrs["location"].is_active:
+        if "location" in attrs and not attrs["location"].is_active:
             raise serializers.ValidationError({"location": ["Select an active location."]})
         return super().validate(attrs)
 

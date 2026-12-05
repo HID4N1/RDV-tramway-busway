@@ -96,17 +96,20 @@ export default function LocationsPage() {
     const version = ++selectionVersion.current;
     setMode("details"); setSelected(id); setOriginal(null); setPoints([]); setExpanded([]); setForm(blank); setFormErrors({}); setFeedback(""); setPanelError(""); setPanelLoading(true);
     try {
-      const location = await placesRequest<Location>(`locations/${id}/`);
+      const [location, firstPoints] = await Promise.all([
+        placesRequest<Location>(`locations/${id}/`),
+        placesRequest<Page<MeetingPoint>>(`meeting-points/?location=${id}`),
+      ]);
       const linked: MeetingPoint[] = [];
-      let next: string | null = `meeting-points/?location=${id}`;
+      linked.push(...firstPoints.results);
+      let next: string | null = firstPoints.next;
       while (next) {
-        const data: Page<MeetingPoint> = await placesRequest<Page<MeetingPoint>>(next);
-        linked.push(...data.results);
-        if (!data.next) { next = null; break; }
-        const url = new URL(data.next);
+        const url = new URL(next);
         const nextPage = url.searchParams.get("page");
         if (!nextPage || !/^\d+$/.test(nextPage)) throw new PlacesError("Could not load all meeting points.");
-        next = `meeting-points/?location=${id}&page=${nextPage}`;
+        const data: Page<MeetingPoint> = await placesRequest<Page<MeetingPoint>>(`meeting-points/?location=${id}&page=${nextPage}`);
+        linked.push(...data.results);
+        next = data.next;
       }
       if (version !== selectionVersion.current) return;
       setOriginal(location); setForm(locationForm(location)); setPoints(linked.map((point) => ({ original: point, form: pointForm(point), errors: {} })));

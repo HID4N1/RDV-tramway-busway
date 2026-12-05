@@ -13,16 +13,16 @@ class SchedulingConfig(AppConfig):
 def configure_scheduling_admins(sender, using, **kwargs):
     from django.contrib.auth.models import Group, Permission
     from django.contrib.contenttypes.models import ContentType
-    from .models import BookingSettings, Schedule, ScheduleException
+    from .models import BookingSettings, Timeslot, BlockedDate
 
     BookingSettings.objects.using(using).get_or_create(pk=1)
 
     group, _ = Group.objects.using(using).get_or_create(name="RDV Account Administrators")
     permissions = []
-    for model in (BookingSettings, Schedule, ScheduleException):
+    for model in (BookingSettings, Timeslot, BlockedDate):
         content_type = ContentType.objects.db_manager(using).get_for_model(model)
         for action in ("view", "add", "change", "delete"):
-            if action == "delete" and model is not ScheduleException:
+            if action == "delete" and model is not BlockedDate:
                 continue
             if action == "add" and model is BookingSettings:
                 continue

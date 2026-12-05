@@ -29,10 +29,7 @@ const navigation: Array<(NavLink & { icon: IconName }) | NavGroup> = [
     { label: "Locations", href: "/admin/places/locations" },
     { label: "Meeting Points", href: "/admin/places/meeting-points" },
   ] },
-  { label: "Scheduling", icon: "calendar", children: [
-    { label: "Schedules", href: "/admin/scheduling/schedules" },
-    { label: "Booking Settings", href: "/admin/scheduling/booking-settings" },
-  ] },
+  { label: "Scheduling", href: "/admin/scheduling", icon: "calendar" },
   { label: "Reports", icon: "reports", children: [
     { label: "Exports", href: "/admin/reports/exports" },
     { label: "Analytics", href: "/admin/reports/analytics" },
@@ -59,7 +56,7 @@ function matches(pathname: string, href: string) {
 }
 
 function Group({ group, activeHref }: { group: NavGroup; activeHref: string | undefined }) {
-  const [expanded, setExpanded] = useState(group.children.some((item) => item.href === activeHref));
+  const [expanded, setExpanded] = useState(true);
   return (
     <li>
       <button type="button" className={styles.group} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>

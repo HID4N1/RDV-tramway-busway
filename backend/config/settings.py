@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'app.user.apps.UserConfig',
     'app.places.apps.PlacesConfig',
     'app.scheduling.apps.SchedulingConfig',
+    'app.reservations',
 ]
 
 MIDDLEWARE = [
@@ -184,6 +185,10 @@ EMAIL_VERIFICATION_MAX_ATTEMPTS = 5
 EMAIL_VERIFICATION_RESEND_COOLDOWN = 60
 PASSWORD_RESET_TIMEOUT = 600
 DATA_UPLOAD_MAX_MEMORY_SIZE = 65536
+PRIVATE_RESERVATION_UPLOAD_ROOT = Path(os.environ.get(
+    "PRIVATE_RESERVATION_UPLOAD_ROOT", BASE_DIR / "private_reservation_uploads"
+))
+RESERVATION_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

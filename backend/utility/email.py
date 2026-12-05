@@ -44,7 +44,7 @@ def send_auth_email(delivery):
     message = EmailMultiAlternatives(delivery.subject, delivery.text_body,
                                      settings.DEFAULT_FROM_EMAIL, [recipient], cc=[], bcc=[])
     message.attach_alternative(delivery.html_body, "text/html")
-    message.idempotency_key = f"{delivery.kind}/{delivery.user_id}/{delivery.pk}"
+    message.idempotency_key = f"{delivery.kind}-email/{delivery.user_id}/{delivery.pk}"
     try:
         if message.send(fail_silently=False) != 1:
             raise EmailDeliveryError("no_delivery")

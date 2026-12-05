@@ -264,3 +264,58 @@ class AgentPasswordSerializer(serializers.Serializer):
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages)
         return value
+
+
+class ClientAdminSerializer(AgentSerializer):
+    locations = None
+    location_ids = None
+    category = CategoryField()
+
+    class Meta:
+        model = CustomUser
+        fields = ("id", "first_name", "last_name", "email", "phone", "category",
+                  "educational_establishment", "workplace", "email_verified", "is_active",
+                  "date_joined", "last_login")
+        read_only_fields = ("id", "is_active", "date_joined", "last_login")
+
+    def validate(self, attrs):
+        super().validate(attrs)
+        instance = self.instance
+        errors = CustomUser.profile_errors(
+            attrs.get("category", instance.category if instance else None),
+            attrs.get("educational_establishment", instance.educational_establishment if instance else ""),
+            attrs.get("workplace", instance.workplace if instance else ""),
+        )
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+    def update(self, instance, validated_data):
+        old_email = instance.email
+        new_email = validated_data.get("email", old_email)
+        if new_email != old_email and "email_verified" not in validated_data:
+            validated_data["email_verified"] = False
+        updated = serializers.ModelSerializer.update(self, instance, validated_data)
+        if new_email != old_email:
+            updated.verification_code_hash = ""
+            updated.verification_expires_at = None
+            updated.verification_attempts = 0
+            updated.verification_sent_at = None
+            updated.reset_delivery_id = None
+            updated.save(update_fields=("verification_code_hash", "verification_expires_at",
+                                        "verification_attempts", "verification_sent_at", "reset_delivery_id"))
+            from .models import AuthEmailDelivery
+            AuthEmailDelivery.objects.filter(user=updated).delete()
+        if new_email != old_email or not updated.email_verified:
+            from .models import AuthSession
+            AuthSession.objects.filter(user=updated).delete()
+        return updated
+
+
+class ClientAdminCreateSerializer(ClientAdminSerializer):
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    class Meta(ClientAdminSerializer.Meta):
+        fields = ClientAdminSerializer.Meta.fields + ("password",)
+
+    validate_password = AgentCreateSerializer.validate_password

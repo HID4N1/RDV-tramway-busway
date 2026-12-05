@@ -1,8 +1,6 @@
+import { Suspense } from "react";
+import ReservationsTable from "./reservations-table";
+
 export default function AdminReservationsPage() {
-  return (
-    <main>
-      <h1>Gestion des réservations</h1>
-      <p>Les demandes de réservation apparaîtront ici.</p>
-    </main>
-  );
+  return <Suspense fallback={<main><h1>Reservations</h1><p>Loading reservations…</p></main>}><ReservationsTable /></Suspense>;
 }

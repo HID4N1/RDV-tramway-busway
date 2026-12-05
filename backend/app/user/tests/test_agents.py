@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 from app.places.models import Location
 
@@ -47,6 +49,23 @@ class AgentTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(AuthEmailDelivery.objects.count(), 0)
         return CustomUser.objects.get(pk=response.data["id"])
+
+    def test_agent_list_query_count_with_related_locations(self):
+        locations = [Location.objects.create(name=f"Stop {i}", address="Road") for i in range(20)]
+        for i in range(20):
+            agent = CustomUser.objects.create_user(
+                email=f"agent{i}@example.com", phone=f"06{i + 10000000:08d}", password=None,
+                first_name="Agent", last_name=str(i), role=CustomUser.Role.AGENT,
+                email_verified=True,
+            )
+            agent.locations.add(locations[i])
+        self.client.force_authenticate(user=self.admin)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.base)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 20)
+        self.assertEqual(len(queries), 3)
+        self.assertTrue(all(len(row["locations"]) == 1 for row in response.data["results"]))
 
     def test_create_login_and_recovery_restrictions(self):
         agent = self.create_agent()

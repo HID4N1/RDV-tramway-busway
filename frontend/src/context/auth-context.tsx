@@ -28,7 +28,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return currentUser;
   }, []);
   useEffect(() => {
-    refreshUser().catch(() => setStatus("anonymous"));
+    let active = true;
+    void (async () => {
+      try { await refreshUser(); }
+      catch { if (active) setStatus("anonymous"); }
+    })();
+    return () => { active = false; };
   }, [refreshUser]);
   const login = useCallback(async (identifier: string, password: string) => {
     const result = await postAuth<{ user: User }>("login", { identifier, password });

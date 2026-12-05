@@ -7,4 +7,5 @@ urlpatterns = [
     path("api/v1/auth/", include("app.user.urls")),
     path("api/v1/", include("app.places.urls")),
     path("api/v1/", include("app.scheduling.urls")),
+    path("api/v1/", include("app.reservations.urls")),
 ]
