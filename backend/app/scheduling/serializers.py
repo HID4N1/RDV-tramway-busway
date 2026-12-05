@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from rest_framework import serializers
 
-from .models import BookingSettings, Schedule, ScheduleException
+from .models import BlockedDate, BookingSettings, Timeslot
 
 
 class CleanModelSerializer(serializers.ModelSerializer):
@@ -26,22 +26,19 @@ class CleanModelSerializer(serializers.ModelSerializer):
 class BookingSettingsSerializer(CleanModelSerializer):
     class Meta:
         model = BookingSettings
-        fields = ("booking_horizon_days", "next_day_cutoff_time", "updated_at")
+        fields = ("booking_horizon_days", "next_day_cutoff_time", "max_reservations", "updated_at")
         read_only_fields = ("updated_at",)
 
 
-class ScheduleSerializer(CleanModelSerializer):
+class TimeslotSerializer(CleanModelSerializer):
     class Meta:
-        model = Schedule
-        fields = ("id", "meeting_point", "weekdays", "start_time", "end_time", "capacity",
-                  "valid_from", "valid_until", "is_active", "created_at", "updated_at")
-        read_only_fields = ("id", "is_active", "created_at", "updated_at")
-
-
-class ScheduleExceptionSerializer(CleanModelSerializer):
-    class Meta:
-        model = ScheduleException
-        fields = ("id", "schedule", "date", "is_closed", "start_time_override", "end_time_override",
-                  "capacity_override", "reason", "created_at", "updated_at")
+        model = Timeslot
+        fields = ("id", "start_time", "end_time", "is_active", "created_at", "updated_at")
         read_only_fields = ("id", "created_at", "updated_at")
-        validators = []
+
+
+class BlockedDateSerializer(CleanModelSerializer):
+    class Meta:
+        model = BlockedDate
+        fields = ("id", "date", "reason", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at")

@@ -7,17 +7,16 @@ type Context = { params: Promise<{ path: string[] }> };
 
 async function forward(request: NextRequest, context: Context) {
   const { path } = await context.params;
-  const [resource, id, action] = path;
+  const [resource, id] = path;
   const single = ["booking-settings", "availability"].includes(resource) && path.length === 1;
-  const collection = ["schedules", "schedule-exceptions"].includes(resource) && path.length === 1;
-  const detail = ["schedules", "schedule-exceptions"].includes(resource) && path.length === 2 && /^\d+$/.test(id);
-  const activation = resource === "schedules" && path.length === 3 && /^\d+$/.test(id) && action === "activation";
-  if (!single && !collection && !detail && !activation) return json({ detail: "Endpoint unavailable." }, 404);
+  const collection = ["timeslots", "blocked-dates"].includes(resource) && path.length === 1;
+  const detail = ["timeslots", "blocked-dates"].includes(resource) && path.length === 2 && /^\d+$/.test(id);
+  if (!single && !collection && !detail) return json({ detail: "Endpoint unavailable." }, 404);
   const method = request.method;
   if (!((method === "GET" && (single || collection || detail)) ||
     (method === "POST" && collection) ||
-    (method === "PATCH" && (detail || activation || resource === "booking-settings" && single)) ||
-    (method === "DELETE" && resource === "schedule-exceptions" && detail))) return json({ detail: "Method unavailable." }, 405);
+    (method === "PATCH" && (detail || resource === "booking-settings" && single)) ||
+    (method === "DELETE" && resource === "blocked-dates" && detail))) return json({ detail: "Method unavailable." }, 405);
   if (method !== "GET" && !sameOrigin(request)) return json({ detail: "Origin not allowed." }, 403);
   const cookie = request.cookies.get(sessionCookie)?.value;
   const user = await readSession(cookie);
@@ -25,7 +24,7 @@ async function forward(request: NextRequest, context: Context) {
   if (!user || user.role !== "admin" || !access) return json({ detail: "Admin session required." }, 403);
   const url = new URL(`${path.join("/")}/`, apiBaseUrl);
   if (method === "GET") {
-    for (const key of ["page", "location", "meeting_point", "is_active", "schedule", "date", "date_from", "date_until"]) {
+    for (const key of ["page", "location", "meeting_point", "is_active", "date", "date_from", "date_until"]) {
       const value = request.nextUrl.searchParams.get(key);
       if (value !== null) url.searchParams.set(key, value);
     }

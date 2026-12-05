@@ -1,14 +1,12 @@
 from django.urls import path
 
-from .views import (AvailabilityView, ExceptionDetail, ExceptionList, ScheduleActivation,
-                    ScheduleDetail, ScheduleList, SettingsView)
+from .views import AvailabilityView, BlockedDateDetail, BlockedDateList, SettingsView, TimeslotDetail, TimeslotList
 
 urlpatterns = [
     path("booking-settings/", SettingsView.as_view(), name="booking-settings"),
-    path("schedules/", ScheduleList.as_view(), name="schedule-list"),
-    path("schedules/<int:pk>/", ScheduleDetail.as_view(), name="schedule-detail"),
-    path("schedules/<int:pk>/activation/", ScheduleActivation.as_view(), name="schedule-activation"),
-    path("schedule-exceptions/", ExceptionList.as_view(), name="schedule-exception-list"),
-    path("schedule-exceptions/<int:pk>/", ExceptionDetail.as_view(), name="schedule-exception-detail"),
+    path("timeslots/", TimeslotList.as_view(), name="timeslot-list"),
+    path("timeslots/<int:pk>/", TimeslotDetail.as_view(), name="timeslot-detail"),
+    path("blocked-dates/", BlockedDateList.as_view(), name="blocked-date-list"),
+    path("blocked-dates/<int:pk>/", BlockedDateDetail.as_view(), name="blocked-date-detail"),
     path("availability/", AvailabilityView.as_view(), name="availability"),
 ]

@@ -1,10 +1,9 @@
-import { placesRequest, type Location, type MeetingPoint, type Page, type Fields } from "../places/locations/places-api";
+import type { Fields, Page } from "../places/locations/places-api";
 
-export type { Location, MeetingPoint, Page, Fields };
-export type Schedule = { id: number; meeting_point: number; weekdays: number[]; start_time: string; end_time: string; capacity: number; valid_from: string; valid_until: string | null; is_active: boolean };
-export type DateChange = { id: number; schedule: number; date: string; is_closed: boolean; start_time_override: string | null; end_time_override: string | null; capacity_override: number | null; reason: string };
-export type BookingSettings = { booking_horizon_days: number; next_day_cutoff_time: string };
-export type Availability = { reference: string; date: string; start_time: string; end_time: string; capacity: number; schedule: number; meeting_point: number; location: number };
+export type { Fields, Page };
+export type Timeslot = { id: number; start_time: string; end_time: string; is_active: boolean };
+export type BlockedDate = { id: number; date: string; reason: string };
+export type BookingSettings = { booking_horizon_days: number; next_day_cutoff_time: string; max_reservations: number };
 
 export class SchedulingError extends Error {
   constructor(message: string, public fields: Fields = {}) { super(message); }
@@ -34,19 +33,14 @@ export async function request<T>(path: string, options: { method?: "GET" | "POST
   return data as T;
 }
 
-async function allPages<T>(path: string, loader: (path: string) => Promise<Page<T>>): Promise<T[]> {
+export async function allPages<T>(path: string): Promise<T[]> {
   const items: T[] = [];
   let page = 1;
   for (;;) {
-    const separator = path.includes("?") ? "&" : "?";
-    const result = await loader(`${path}${separator}page=${page}`);
+    const result = await request<Page<T>>(`${path}?page=${page}`);
     items.push(...result.results);
     if (!result.next) return items;
     page += 1;
   }
 }
-
-export const allLocations = () => allPages<Location>("locations/", placesRequest);
-export const allPoints = () => allPages<MeetingPoint>("meeting-points/", placesRequest);
-export const allDateChanges = (schedule: number) => allPages<DateChange>(`schedule-exceptions/?schedule=${schedule}`, request);
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Request failed. Please try again.";
