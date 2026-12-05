@@ -1,17 +1,7 @@
 import { Suspense } from "react";
+import ReservationDetails from "./reservation-details";
 
-export default function ReservationDetailsPage({ params }: PageProps<"/admin/reservations/[id]">) {
-  return (
-    <main>
-      <h1>Détails de la réservation</h1>
-      <Suspense fallback={<p>Chargement de la réservation…</p>}>
-        <ReservationId params={params} />
-      </Suspense>
-    </main>
-  );
-}
-
-async function ReservationId({ params }: { params: Promise<{ id: string }> }) {
+export default async function ReservationDetailsPage({ params }: PageProps<"/admin/reservations/[id]">) {
   const { id } = await params;
-  return <p>Identifiant de la réservation : {id}</p>;
+  return <Suspense fallback={<main><h1>Reservation details</h1><p>Loading details…</p></main>}><ReservationDetails id={id} /></Suspense>;
 }

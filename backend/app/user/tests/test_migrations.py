@@ -22,7 +22,8 @@ class CategoryMigrationTests(TransactionTestCase):
         executor.migrate(self.migrate_to)
         model = executor.loader.project_state(self.migrate_to).apps.get_model("user", "CustomUser")
         model.objects.filter(is_staff=True, is_superuser=False, category__isnull=True).update(category=1)
-        MigrationExecutor(connection).migrate([("user", "0005_customuser_reset_delivery_id_authemaildelivery")])
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def create_old_user(self, category, index, **extra):
         return self.old_user.objects.create(
@@ -77,7 +78,11 @@ class RoleMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.migrate(self.old)
         self.old_user = executor.loader.project_state(self.old).apps.get_model("user", "CustomUser")
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(self.new))
+        self.addCleanup(self.restore_schema)
+
+    def restore_schema(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def create_old_user(self, index, **extra):
         return self.old_user.objects.create(

@@ -335,3 +335,7 @@ category can be decided explicitly. It also reports existing organization fields
 that conflict with the category. The migration preserves account IDs, passwords,
 verification state, and Django privileges. After reviewing any reported IDs, apply
 it locally with `uv run python manage.py migrate` from `backend/`.
+
+## Reservations
+
+The versioned client and admin reservation endpoints, booking payloads, availability responses, image upload rules, and integration dependencies are documented in [app/reservations/README.md](app/reservations/README.md).
